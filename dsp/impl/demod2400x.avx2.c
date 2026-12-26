@@ -775,13 +775,11 @@ void STARCH_IMPL(coherent_decode, avx2) (const int16_t * restrict iq, int pos, u
 {
     __m256i ci[5], cq[5];
     for (int c = 0; c < 5; c++) {
-        int16_t vi[16], vq[16];
-        for (int j = 0; j < 8; j++) {
-            vi[2 * j] = upsample_coeffs[c][j]; vi[2 * j + 1] = 0;
-            vq[2 * j] = 0; vq[2 * j + 1] = upsample_coeffs[c][j];
-        }
-        ci[c] = _mm256_loadu_si256((const __m256i *) vi);
-        cq[c] = _mm256_loadu_si256((const __m256i *) vq);
+        // int16 pairs [c0, 0, c1, 0, ..] and [0, c0, 0, c1, ..], made in registers: 16 scalar
+        // stores then a 32-byte load would stall on store forwarding
+        const __m256i v = _mm256_cvtepi8_epi32(_mm_loadl_epi64((const __m128i *) upsample_coeffs[c]));
+        ci[c] = _mm256_and_si256(v, _mm256_set1_epi32(0xffff));
+        cq[c] = _mm256_slli_epi32(v, 16);
     }
 
     memset(out, 0, 14);

@@ -20,6 +20,34 @@
 #ifdef DEMOD_2400X
 
 #include <assert.h>
+#include <time.h>
+
+// Stage profile, printed at exit: build with CPPFLAGS=-DDEMOD_PROFILE (x86 cycles, elsewhere ns)
+#ifdef DEMOD_PROFILE
+enum { PF_UPSAMPLE, PF_LOCATE, PF_SEARCH, PF_PHASE, PF_SECOND, PF_SCORE, PF_COHERENT, PF_COHSCORE, PF_ACCEPT, PF_USE, PF_N };
+static struct { uint64_t t, n; } prof[PF_N];
+static inline uint64_t profNow(void)
+{
+#if defined(__x86_64__)
+    return __builtin_ia32_rdtsc();
+#else
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t) t.tv_sec * 1000000000U + (uint64_t) t.tv_nsec;
+#endif
+}
+static void profReport(void)
+{
+    static const char *name[PF_N] = { "upsample12", "locate_preamble", "search (all below)", " best phase", " second half", " score", " coherent kernel", " coherent score", " accepted: decode, timing", " accepted: useModesMessage" };
+    const double all = prof[PF_UPSAMPLE].t + prof[PF_LOCATE].t + prof[PF_SEARCH].t;
+    for (int i = 0; i < PF_N; i++)
+        fprintf(stderr, "prof %-28s %5.1f%% %9llu calls %9.0f each\n", name[i], 100.0 * prof[i].t / all,
+                (unsigned long long) prof[i].n, prof[i].n ? (double) prof[i].t / prof[i].n : 0);
+}
+#define PROF(s, ...) do { const uint64_t t0_ = profNow(); __VA_ARGS__; prof[s].t += profNow() - t0_; prof[s].n++; } while (0)
+#else
+#define PROF(s, ...) do { __VA_ARGS__; } while (0)
+#endif
 
 #include "dsp/helpers/demod2400x_dsp.h"
 #include "dsp/helpers/demod2400x_coeffs.h"
@@ -68,6 +96,16 @@ static void cohReport(void)
                 coh_stats.diag_mag_err[0], coh_stats.diag_mag_err[1], coh_stats.diag_mag_err[2], coh_stats.diag_mag_err[3],
                 coh_stats.diag_coh_err[0], coh_stats.diag_coh_err[1], coh_stats.diag_coh_err[2], coh_stats.diag_coh_err[3],
                 coh_stats.diag_coh_better, coh_stats.diag_coh_worse);
+}
+
+// Is a candidate the magnitude bits didn't decode worth a coherent attempt?
+static inline int worthCoherent(unsigned quality, unsigned metric, unsigned df)
+{
+    const uint32_t known = (1U << 0) | (1U << 4) | (1U << 5) | (1U << 11) | (1U << 16) | (1U << 17) |
+                           (1U << 18) | (1U << 20) | (1U << 21) | (Modes.enable_df24 ? 0xff000000U : 0);
+    const unsigned q = quality + MIN(metric, COHERENT_METRIC_CAP) / 3;
+
+    return quality >= COHERENT_GATE && q >= (((known >> df) & 1) ? COHERENT_GATE_DF : COHERENT_GATE_OTHER);
 }
 
 static int scoreIsKnown(int score)
@@ -136,6 +174,7 @@ struct staticdata_t {
 struct candidate {
     int pos;                            // metric index = 12 MHz sample index from mag->data[0]
     unsigned quality;                   // data quality of the first 56 bits (0..176, decode_bits())
+    unsigned metric;                    // preamble metric at the peak
     unsigned quality2;                  // the same for the second 56 bits (0..256 if from the coherent pass)
     uint8_t msg[MODES_LONG_MSG_BYTES];  // demodulated frame
 };
@@ -415,28 +454,31 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
     static const struct modesMessage zeroMessage;
     struct modesMessage mm;
 
-    int score = scoreModesMessage(c->msg);
+    int score;
+    PROF(PF_SCORE, score = scoreModesMessage(c->msg));
 
 #ifdef DEMOD_2400X_COHERENT
     const struct candidate *mag_c = c;      // the magnitude decoder's candidate
     struct candidate cc;                    // its coherent version, if that decodes
 
     // Coherent second pass for frames the magnitude bits don't decode. Only worth
-    // trying for candidates whose bits already look fairly clean (quality gate);
+    // trying for candidates whose bits already look fairly clean (worthCoherent());
     // the kernel itself stops early when the carrier isn't coherent (rho2 gate).
-    if (Modes.coherent && score < SR_ACCEPT_THRESHOLD && c->quality >= COHERENT_GATE) {
+    if (Modes.coherent && score < SR_ACCEPT_THRESHOLD && worthCoherent(c->quality, c->metric, c->msg[0] >> 3)) {
         static int registered;
         if (!registered) {
             registered = 1;
             if (COHERENT_STATS)
                 atexit(cohReport);
         }
-        const double t0 = cohNow();
+        const double t0 = COHERENT_STATS ? cohNow() : 0;    // two clock reads per attempt add up
         unsigned q1, rho2, rho2b;
         cc = *c;
         const int qb = c->quality / 16 < 16 ? c->quality / 16 : 16;
         Modes.stats_current.demod_coherent_tried++;
-        if (coherentDecode(iq, mag->validLength, c->pos, cc.msg, &q1, &cc.quality2, &rho2, &rho2b) == 0) {
+        int cr;
+        PROF(PF_COHERENT, cr = coherentDecode(iq, mag->validLength, c->pos, cc.msg, &q1, &cc.quality2, &rho2, &rho2b));
+        if (cr == 0) {
             coh_stats.attempts++;
             coh_stats.q_attempts[qb]++;
         }
@@ -446,7 +488,8 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
             Modes.stats_current.demod_coherent_coherent++;
             coh_stats.coherent++;
             coh_stats.q_coherent[qb]++;
-            int s2 = scoreModesMessage(cc.msg);
+            int s2;
+            PROF(PF_COHSCORE, s2 = scoreModesMessage(cc.msg));
             if (COHERENT_MIX && s2 < SR_ACCEPT_THRESHOLD) {
                 // Each half from the other decoder in turn: the coherent first half with the
                 // magnitude second, then the magnitude first with the coherent second
@@ -478,7 +521,8 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
                 score = s2;
             }
         }
-        coh_stats.seconds += cohNow() - t0;
+        if (COHERENT_STATS)
+            coh_stats.seconds += cohNow() - t0;
     }
 #endif /* DEMOD_2400X_COHERENT */
 
@@ -496,7 +540,9 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
     mm = zeroMessage;
     mm.score = score;
 
-    if (decodeModesMessage(&mm, c->msg) < 0) {
+    int dr;
+    PROF(PF_ACCEPT, dr = decodeModesMessage(&mm, c->msg));
+    if (dr < 0) {
         Modes.stats_current.demod_rejected_bad++;
         return 0;
     }
@@ -560,7 +606,7 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
         adaptive_update(&st->amag[j], st->adaptive_end - j, &mm);
     }
 
-    useModesMessage(&mm);
+    PROF(PF_USE, useModesMessage(&mm));
     return mm.msgbits;
 }
 
@@ -589,11 +635,12 @@ static double searchFrames(const struct mag_buf *mag, struct staticdata_t *st, i
         Modes.stats_current.demod_preambles++;
 
         struct candidate c;
-        bestPhase(p, st->udata, nt, &c);
+        PROF(PF_PHASE, bestPhase(p, st->udata, nt, &c));
         if (c.quality < DATA_THRES)
             continue;
+        c.metric = st->metric[p];
 
-        demodFrame(&c, st->udata, nt);
+        PROF(PF_SECOND, demodFrame(&c, st->udata, nt));
 
         double energy;
         int bits = emitFrame(mag, &c, (const int16_t *) mag->data, st, nt, &energy);
@@ -630,7 +677,8 @@ static void demodulateBlock(struct mag_buf *mag, struct staticdata_t *st, uint16
    st->prev_mlen = newlen;
 
    // Upsample the whole buffer
-   int ulen = starch_upsample12((const int16_t *) mag->data, (int) dlen, st->udata);
+   int ulen;
+   PROF(PF_UPSAMPLE, ulen = starch_upsample12((const int16_t *) mag->data, (int) dlen, st->udata));
 
 #ifdef CHECK_POW
    int max = 0;
@@ -650,7 +698,8 @@ static void demodulateBlock(struct mag_buf *mag, struct staticdata_t *st, uint16
 #endif
 
    // Locate possible preambles
-   int mlen = starch_locate_preamble(st->udata, ulen, PEAMBLE_THRES, st->metric);   // metric < PEAMBLE_THRES is 0
+   int mlen;
+   PROF(PF_LOCATE, mlen = starch_locate_preamble(st->udata, ulen, PEAMBLE_THRES, st->metric));   // metric < PEAMBLE_THRES is 0
 #ifdef CHECK_METRIC
    checkMetric(st->metric, mlen);
 #endif
@@ -663,7 +712,8 @@ static void demodulateBlock(struct mag_buf *mag, struct staticdata_t *st, uint16
    }
 
    // Decode the frames this buffer owns
-   double signal_energy = searchFrames(mag, st, mlen, ulen);
+   double signal_energy;
+   PROF(PF_SEARCH, signal_energy = searchFrames(mag, st, mlen, ulen));
 
    // Adaptive gain: the rest of the new samples; a frame running into the overlap
    // carries on into the next buffer, as demod_2400.c
@@ -684,6 +734,11 @@ static void demodulateBlock(struct mag_buf *mag, struct staticdata_t *st, uint16
 void demodulate2400x(struct mag_buf *mag)
 {
    static struct staticdata_t stdata;
+#ifdef DEMOD_PROFILE
+   static int registered;
+   if (!registered++)
+       atexit(profReport);
+#endif
 
    const unsigned overlap = mag->overlap;
    const unsigned newlen = mag->validLength - overlap;

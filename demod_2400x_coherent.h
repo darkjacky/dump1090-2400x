@@ -16,6 +16,17 @@
 #ifndef COHERENT_GATE
 #define COHERENT_GATE   96u     // minimum magnitude quality of the first 56 bits to try
 #endif
+// Second gate, on things already known when the magnitude bits fail: the quality plus a
+// third of the preamble metric (capped), against a higher threshold when the DF isn't one
+// dump1090 decodes. On a busy RTL-SDR capture 98% of attempts rescued nothing, and 65% had
+// such a DF but gave only 9% of the rescues. Both 0: only COHERENT_GATE, as before.
+#ifndef COHERENT_GATE_DF
+#define COHERENT_GATE_DF    140u    // DF 0, 4, 5, 11, 16, 17, 18, 20, 21 (and 24-31 with --enable-df24)
+#endif
+#ifndef COHERENT_GATE_OTHER
+#define COHERENT_GATE_OTHER 169u    // any other DF: needs a bit error in the DF itself
+#endif
+#define COHERENT_METRIC_CAP 192u
 #ifndef COHERENT_RHO2
 #define COHERENT_RHO2   614     // minimum carrier coherence, in 1/1024 (0.6)
 #endif

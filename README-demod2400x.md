@@ -96,6 +96,23 @@ offset, decoded out of 2,000): 689 (stock), 1,407 (DEMOD_2400X), 1,710
 (+ coherent).
 The generator and checker are in [sim/](sim/).
 
+## Fewer coherent attempts (this fork)
+
+This fork skips coherent attempts that are unlikely to rescue a frame, judged by
+the bit quality, the preamble metric and whether the DF is one dump1090 decodes
+(`COHERENT_GATE_DF` and `COHERENT_GATE_OTHER` in `demod_2400x_coherent.h`; build
+with both 0 for the original behaviour). It was tuned on one 60 s RTL-SDR capture and
+checked on a second from the same receiver, `--fix`:
+
+| | Stock | Original DEMOD_2400X | This fork |
+|---|---|---|---|
+| Messages (capture 1 / 2) | 86,565 / 86,978 | 126,096 / 125,978 | 125,418 / 125,301 |
+| Coherent attempts | - | 1,267,779 / 1,241,842 | 527,051 / 515,012 |
+| Demodulation CPU, Pi 4 (capture 1) | 4.6 s | 12.0 s | 9.8 s |
+
+`-DDEMOD_PROFILE` (in `CPPFLAGS`) prints the time spent in each stage at exit.
+These changes were written with Claude Code.
+
 ## Timing (MLAT)
 
 On synthetic frames at known 12 MHz ticks, covering all 5 sub-sample
