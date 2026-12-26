@@ -559,7 +559,9 @@ int decodeModesMessage(struct modesMessage *mm, const unsigned char *in)
         mm->crc = short_syndrome;
     }
 
-    mm->correctedbits   = corrections > 0 ? corrections : 0;
+    mm->correctedbits   = (corrections > 0 ? corrections : 0) + mm->repairedbits;
+    if (mm->correctedbits > MODES_MAX_BITERRORS)
+        mm->correctedbits = MODES_MAX_BITERRORS;
     mm->addr            = 0;
 
     // Do checksum work and set fields that depend on the CRC

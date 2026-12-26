@@ -1903,7 +1903,7 @@ static char * appendStatsJson(char *p,
                            st->demod_rejected_bad,
                            st->demod_rejected_unknown_icao);
 
-        for (i=0; i <= Modes.nfix_crc; ++i) {
+        for (i=0; i <= (Modes.nfix_crc && Modes.weak_bits ? MODES_MAX_BITERRORS : Modes.nfix_crc); ++i) {
             if (i == 0) p = safe_snprintf(p, end, ",\"accepted\":[%u", st->demod_accepted[i]);
             else p = safe_snprintf(p, end, ",%u", st->demod_accepted[i]);
         }
@@ -1911,8 +1911,8 @@ static char * appendStatsJson(char *p,
         p = safe_snprintf(p, end, "]");
 #ifdef DEMOD_2400X_COHERENT
         if (Modes.demod_2400x && Modes.coherent)
-            p = safe_snprintf(p, end, ",\"coherent\":{\"tried\":%u,\"coherent\":%u,\"rescued\":%u}",
-                              st->demod_coherent_tried, st->demod_coherent_coherent, st->demod_coherent_rescued);
+            p = safe_snprintf(p, end, ",\"coherent\":{\"tried\":%u,\"coherent\":%u,\"rescued\":%u,\"weak_bits\":%u}",
+                              st->demod_coherent_tried, st->demod_coherent_coherent, st->demod_coherent_rescued, st->demod_weak_bits);
 #endif
 
         if (st->signal_power_sum > 0 && st->signal_power_count > 0)

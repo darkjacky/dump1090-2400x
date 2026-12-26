@@ -91,13 +91,15 @@ void display_stats(struct stats *st) {
         printf("    %12u with bad message format or invalid CRC\n",   st->demod_rejected_bad);
         printf("    %12u with unrecognized ICAO address\n",           st->demod_rejected_unknown_icao);
         printf("    %12u accepted with correct CRC\n",                st->demod_accepted[0]);
-        for (j = 1; j <= Modes.nfix_crc; ++j)
+        // repairWeakBits() can fix 2 bits with --fix, too
+        for (j = 1; j <= (Modes.nfix_crc && Modes.weak_bits ? MODES_MAX_BITERRORS : Modes.nfix_crc); ++j)
             printf("    %12u accepted with %d-bit error repaired\n", st->demod_accepted[j], j);
 #ifdef DEMOD_2400X_COHERENT
         if (Modes.demod_2400x && Modes.coherent) {
             printf("  %12u coherent decodes tried\n",                      st->demod_coherent_tried);
             printf("    %12u with a coherent carrier\n",                   st->demod_coherent_coherent);
             printf("    %12u rescued (included in accepted above)\n",      st->demod_coherent_rescued);
+            printf("      %12u by repairing the weakest bits\n",           st->demod_weak_bits);
         }
 #endif
 
@@ -346,6 +348,7 @@ void add_stats(const struct stats *st1, const struct stats *st2, struct stats *t
 #ifdef DEMOD_2400X_COHERENT
     target->demod_coherent_tried = st1->demod_coherent_tried + st2->demod_coherent_tried;
     target->demod_coherent_coherent = st1->demod_coherent_coherent + st2->demod_coherent_coherent;
+    target->demod_weak_bits = st1->demod_weak_bits + st2->demod_weak_bits;
     target->demod_coherent_rescued = st1->demod_coherent_rescued + st2->demod_coherent_rescued;
 #endif
     target->demod_modeac = st1->demod_modeac + st2->demod_modeac;

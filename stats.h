@@ -65,6 +65,7 @@ struct stats {
     uint32_t demod_coherent_tried;      // failed the CRC, passed the quality gate
     uint32_t demod_coherent_coherent;   // ... and the carrier was coherent (rho2 gate)
     uint32_t demod_coherent_rescued;    // ... and the coherent bits passed the CRC
+    uint32_t demod_weak_bits;           // ... or did after flipping the weakest ones (included in rescued)
 #endif
 
     // Mode A/C demodulator counts:

@@ -62,6 +62,11 @@ static void initLookupTables()
     }
 }
 
+uint32_t modesBitSyndrome(int bit, int msgbits)
+{
+    return single_bit_syndrome[bit + 112 - msgbits];
+}
+
 uint32_t modesChecksum(const uint8_t *message, int bits)
 {
     uint32_t rem = 0;

@@ -35,5 +35,7 @@ void modesChecksumInit(int fixBits);
 uint32_t modesChecksum(const uint8_t *msg, int bitlen);
 struct errorinfo *modesChecksumDiagnose(uint32_t syndrome, int bitlen);
 void modesChecksumFix(uint8_t *msg, struct errorinfo *info);
+// Change in modesChecksum(msg, msgbits) when bit 'bit' (0 = first) of the message is flipped
+uint32_t modesBitSyndrome(int bit, int msgbits);
 
 #endif

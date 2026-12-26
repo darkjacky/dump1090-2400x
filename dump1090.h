@@ -357,6 +357,7 @@ struct _Modes {                             // Internal state
     int   mode_ac;                   // Enable decoding of SSR Modes A & C
     int   demod_2400x;               // DEMOD_2400X build: use the DEMOD_2400X demodulator (else the stock one)
     int   coherent;                  // DEMOD_2400X_COHERENT build: run the coherent second pass
+    int   weak_bits;                 // .. and with --fix, repair the weakest bits of frames that still fail
     int   mode_ac_auto;              // allow toggling of A/C by Beast commands
     int   net;                       // Enable networking
     int   net_only;                  // Enable just networking
@@ -453,6 +454,7 @@ struct modesMessage {
     int           msgtype;                        // Downlink format #
     uint32_t      crc;                            // Message CRC
     int           correctedbits;                  // No. of bits corrected
+    int           repairedbits;                   // .. of which by the demodulator, before decoding (set by the caller)
     uint32_t      addr;                           // Address Announced
     addrtype_t    addrtype;                       // address format / source
     uint64_t      timestampMsg;                   // Timestamp of the message (12MHz clock)

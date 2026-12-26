@@ -502,6 +502,99 @@ static int fineTiming(int pos, const uint8_t *msg, int bits, const uint8_t *udat
 }
 
 
+#ifdef DEMOD_2400X_COHERENT
+// Last resort for a frame whose coherent bits don't decode either: flip one or two of its
+// WEAK_BITS least certain bits, if that gives a message from an aircraft already known.
+// This also works for the address/parity messages (DF0/4/5/16/20/21), which have no other
+// error correction. A bit's cost is the log power ratio of its two chips, or a quarter of it
+// if the magnitude and coherent decoders disagree. The cheapest solution wins. Only one flip in
+// address/parity messages: with two, about 2% had a wrong altitude or squawk, whatever the
+// cost (one: 0.7%). Returns the number of bits flipped in msg, 0 if there's no solution.
+#ifndef WEAK_BITS
+#define WEAK_BITS 8
+#endif
+static int repairWeakBits(int pos, uint8_t *msg, const uint8_t *udata, int nt)
+{
+    const uint32_t parity = (1U << 0) | (1U << 4) | (1U << 5) | (1U << 16) | (1U << 20) | (1U << 21);
+    const unsigned df = msg[0] >> 3;
+    const int is_parity = (parity >> df) & 1;
+    if (!is_parity && df != 11 && df != 17)
+        return 0;
+
+    const int bits = df & 16 ? MODES_LONG_MSG_BITS : MODES_SHORT_MSG_BITS;
+    const uint8_t *u = &udata[(pos % 6) * NU_STRIDE(nt) + pos / 6 + 16];
+
+    // Cost of each bit
+    uint8_t cost[MODES_LONG_MSG_BITS];
+    for (int b = 0; b < bits; b += 8) {
+        const unsigned m = msg[b >> 3];
+        for (int k = 0; k < 8; k++) {
+            const uint8_t x = u[2 * (b + k)], y = u[2 * (b + k) + 1];
+            const uint8_t d = x > y ? x - y : y - x;
+            const uint8_t differs = (uint8_t) ((x > y) != ((m >> (7 - k)) & 1));
+            cost[b + k] = differs ? d >> 2 : d;
+        }
+    }
+
+    // The cheapest ones in order, not looking at the DF
+    int bit[WEAK_BITS], c[WEAK_BITS], n = 0, limit = 256;
+    for (int i = 5; i < bits; i++) {
+        const int d = cost[i];
+        if (d >= limit)
+            continue;
+        int j = n < WEAK_BITS ? n++ : n - 1;
+        for (; j > 0 && c[j - 1] > d; j--) {
+            c[j] = c[j - 1];
+            bit[j] = bit[j - 1];
+        }
+        c[j] = d;
+        bit[j] = i;
+        if (n == WEAK_BITS)
+            limit = c[n - 1];
+    }
+
+    // What has to become 0 (DF11: but for the interrogator ID; DF17), or a known address
+    const uint32_t syndrome = modesChecksum(msg, bits);
+    const uint32_t mask = df == 11 ? 0xffff80 : 0xffffff;
+    const uint32_t aa = ((uint32_t) msg[1] << 16) | ((uint32_t) msg[2] << 8) | msg[3];
+    uint32_t syn[WEAK_BITS], addr[WEAK_BITS];
+    for (int k = 0; k < WEAK_BITS; k++) {
+        syn[k] = modesBitSyndrome(bit[k], bits);
+        addr[k] = (bit[k] >= 8 && bit[k] < 32) ? 1U << (31 - bit[k]) : 0;
+    }
+
+#define SOLVES(s, a) (is_parity ? icaoFilterTest(s) : (((s) & mask) == 0 && icaoFilterTest(a)))
+    int b1 = -1, b2 = -1, best = 256;
+    for (int k = 0; k < WEAK_BITS; k++) {
+        if (SOLVES(syndrome ^ syn[k], aa ^ addr[k])) {
+            b1 = k;
+            best = c[k];
+            break;                              // in order of cost
+        }
+    }
+    // Two flips have to be at least 8 cheaper than one
+    int max2 = is_parity ? 0 : best - 8;
+    for (int k = 1; k < WEAK_BITS; k++) {
+        for (int l = 0; l < k && c[k] + c[l] < max2; l++) {
+            if (SOLVES(syndrome ^ syn[k] ^ syn[l], aa ^ addr[k] ^ addr[l])) {
+                b1 = k;
+                b2 = l;
+                max2 = c[k] + c[l];
+            }
+        }
+    }
+#undef SOLVES
+
+    if (b1 < 0)
+        return 0;
+    msg[bit[b1] >> 3] ^= (uint8_t) (1 << (7 - (bit[b1] & 7)));
+    if (b2 >= 0)
+        msg[bit[b2] >> 3] ^= (uint8_t) (1 << (7 - (bit[b2] & 7)));
+    return b2 >= 0 ? 2 : 1;
+}
+#endif
+
+
 // Score, decode and pass one frame on to the rest of dump1090.
 // Returns its length in bits if it was accepted, else 0; *energy gets its signal energy.
 static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
@@ -516,6 +609,8 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
 #ifdef DEMOD_2400X_COHERENT
     const struct candidate *mag_c = c;      // the magnitude decoder's candidate
     struct candidate cc;                    // its coherent version, if that decodes
+    uint8_t received[MODES_LONG_MSG_BYTES]; // .. before any repair
+    int repaired = 0;                       // bits flipped by repairWeakBits()
 
     // Coherent second pass for frames the magnitude bits don't decode. Only worth
     // trying for candidates whose bits already look fairly clean (coherentGate());
@@ -563,6 +658,14 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
                     }
                 }
             }
+            if (s2 < SR_ACCEPT_THRESHOLD && Modes.weak_bits && Modes.nfix_crc) {
+                memcpy(received, cc.msg, sizeof(received));
+                if ((repaired = repairWeakBits(c->pos, cc.msg, st->udata, nt)) != 0) {
+                    s2 = scoreFrame(cc.msg);
+                    if (s2 >= SR_ACCEPT_THRESHOLD)
+                        Modes.stats_current.demod_weak_bits++;
+                }
+            }
             if (s2 >= SR_ACCEPT_THRESHOLD) {
                 Modes.stats_current.demod_coherent_rescued++;
                 coh_stats.rescued++;
@@ -595,9 +698,16 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
 
     mm = zeroMessage;
     mm.score = score;
+#ifdef DEMOD_2400X_COHERENT
+    mm.repairedbits = repaired;
+#endif
 
     int dr;
     PROF(PF_ACCEPT, dr = decodeModesMessage(&mm, c->msg));
+#ifdef DEMOD_2400X_COHERENT
+    if (repaired)
+        memcpy(mm.verbatim, received, sizeof(received));    // verbatim: as received
+#endif
     if (dr < 0) {
         Modes.stats_current.demod_rejected_bad++;
         return 0;

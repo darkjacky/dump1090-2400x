@@ -24,7 +24,7 @@
 // RTL-SDR capture, where 98% of attempts rescued nothing, and rounded.
 // COHERENT_GATE_SCORE 0: only COHERENT_GATE, as in the original.
 #ifndef COHERENT_GATE_SCORE
-#define COHERENT_GATE_SCORE   650   // DF 0, 4, 5, 11, 17, 20, 21
+#define COHERENT_GATE_SCORE   730   // DF 0, 4, 5, 11, 17, 20, 21
 #endif
 #define COHERENT_GATE_RARE    260   // added for DF 16 and 18
 #define COHERENT_GATE_FIXABLE 280   // added for other DFs one bit from one that is decoded

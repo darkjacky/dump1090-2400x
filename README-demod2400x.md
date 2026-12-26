@@ -106,7 +106,24 @@ capture and checked on a second from the same receiver, `--fix`:
 
 | | Stock | Original DEMOD_2400X | This fork |
 |---|---|---|---|
-| Messages (capture 1 / 2) | 86,565 / 86,978 | 126,096 / 125,978 | 125,305 / 125,227 |
+| Messages (capture 1 / 2) | 86,565 / 86,978 | 126,096 / 125,978 | 134,924 / 134,550 |
+
+## Repairing the weakest bits (this fork)
+
+With `--fix`, a frame that still fails after the coherent pass gets one more chance: its 8
+least certain bits are flipped one at a time, and for DF11 and DF17 also in pairs, to see if
+that gives a message from an aircraft already being received (`repairWeakBits()`;
+`--no-weak-bits` turns it off). This is the only error correction for the address/parity
+messages (DF0/4/5/16/20/21), and it also repairs DF11 replies with an interrogator ID.
+It gives about 8% more messages. The limit for coherent attempts was raised a little to pay
+for it, so the CPU use on a Pi 4 stays the same.
+
+How many are wrong? Compared with the same aircraft's undamaged messages within seconds,
+0.6-0.7% of the repaired altitudes and 0.8-0.9% of the squawks disagree, against about 0.1%
+for undamaged messages. Pairs of bits in address/parity messages were wrong about 2% of the
+time, so those aren't tried. Repaired messages count as corrected: Comm-B data in them isn't
+decoded, they never make an aircraft "reliable", and with 2 bits repaired they aren't
+forwarded (as with `--fix-2bit`). Verbatim Beast output has the bits as received.
 
 ## Less CPU for the same output (this fork)
 
@@ -123,7 +140,7 @@ None of these change the decoded messages:
 * pieces of 8192 samples instead of 32768, which suits the L2 cache the Pi 4's cores share
 * Mode A/C (`--modeac`) looks for both framing pulses at once, without branches
 
-CPU for 60 s of signal (capture 1) on a Pi 4, next to a live receiver and another SDR decoder:
+CPU for 60 s of signal (capture 1) on a Pi 4, before weak-bit repair was added, next to a live receiver and another SDR decoder:
 
 | | Demodulation | Reading and conversion |
 |---|---|---|
