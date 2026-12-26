@@ -28,6 +28,17 @@ uses internally. It contains only the data that FlightAware can redistribute
 to the public; some data sources that FlightAware uses do not allow this and
 are excluded from the export.
 
+## Data in this branch (December 2026)
+
+public_html/db in this branch was not made with the steps below. It holds the
+Mictronics aircraft database (<https://github.com/Mictronics/aircraft-database>),
+as published on 2026-12-21 in <https://github.com/wiedehopf/tar1090-db> (`csv`
+branch), made available under the Open Data Commons Attribution License
+(ODC-By 1.0, <https://opendatacommons.org/licenses/by/1-0/>). Aircraft it has no
+type for are filled in from the previous database (FlightAware 20260409 and VRS).
+aircraft_types/icao_aircraft_types.json is the previous file updated with the
+Mictronics types.
+
 ## Regenerating the json database
 
 To regenerate the json database from these input files:
