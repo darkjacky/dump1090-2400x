@@ -34,14 +34,14 @@ int coherentChips(const int16_t *iq, unsigned iq_len, int pos, int32_t (*chips)[
 // Bounds check, then the starch kernel; the rho2 gate (first half) lets the kernel
 // stop early on frames that aren't coherent. rho2b: coherence of the second half
 int coherentDecode(const int16_t *iq, unsigned iq_len, int pos,
-                   uint8_t *out, unsigned *q1, unsigned *q2, unsigned *rho2, unsigned *rho2b)
+                   uint32_t long_dfs, uint8_t *out, unsigned *q1, unsigned *q2, unsigned *rho2, unsigned *rho2b)
 {
     uint32_t info[COH_INFO_N];
 
     if (pos < 0 || coh_iq_needed(pos) > iq_len)
         return -1;
 
-    starch_coherent_decode(iq, pos, COHERENT_RHO2, out, info);
+    starch_coherent_decode(iq, pos, COHERENT_RHO2, long_dfs, out, info);
     *rho2 = info[COH_INFO_RHO2];
     *rho2b = info[COH_INFO_RHO2B];
     *q1 = info[COH_INFO_Q1];

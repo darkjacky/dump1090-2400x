@@ -81,6 +81,11 @@ typedef enum {
 
 int modesMessageLenByType(int type);
 score_rank scoreModesMessage(const unsigned char *msg);
+
+// For demodulators, with the current error correction settings: sets of received DF values
+// (bit 1<<N is DF N). *longs: scoreModesMessage() may look at all 112 bits. Return value:
+// DFs that can be accepted at all; for the rest scoreModesMessage() always rejects the message.
+uint32_t modesUsableDFs(uint32_t *longs);
 int decodeModesMessage (struct modesMessage *mm, const unsigned char *msg);
 void displayModesMessage(struct modesMessage *mm);
 void useModesMessage    (struct modesMessage *mm);

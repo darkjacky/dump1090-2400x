@@ -493,16 +493,18 @@ void STARCH_BENCHMARK(coherent_decode) (void)
     if (in && in_full) {
         memset(out, DEMOD2400X_BENCH_POISON, sizeof(out));
         memset(info, DEMOD2400X_BENCH_POISON, sizeof(info));
-        STARCH_BENCHMARK_RUN( coherent_decode, in, 1001, 0, out, info );
-        STARCH_BENCHMARK_RUN( coherent_decode, in_full, 777, 0, out, info );
-        STARCH_BENCHMARK_RUN( coherent_decode, in, 50003, 614, out, info );
+        STARCH_BENCHMARK_RUN( coherent_decode, in, 1001, 0, 0xffffffffU, out, info );
+        STARCH_BENCHMARK_RUN( coherent_decode, in_full, 777, 0, 0xffffffffU, out, info );
+        STARCH_BENCHMARK_RUN( coherent_decode, in, 50003, 614, 0xffffffffU, out, info );
     }
 
     // Frames across the +-250 kHz search, at their own positions
     int16_t *fr = demod2400x_make_coh_frames(len);
     if (fr) {
-        for (int n = 0; n < COH_BENCH_FRAMES; ++n)
-            STARCH_BENCHMARK_RUN( coherent_decode, fr, coh_frame_pos(n), 614, out, info );
+        for (int n = 0; n < COH_BENCH_FRAMES; ++n) {
+            STARCH_BENCHMARK_RUN( coherent_decode, fr, coh_frame_pos(n), 614, 0xffffffffU, out, info );
+            STARCH_BENCHMARK_RUN( coherent_decode, fr, coh_frame_pos(n), 614, 0x066f0006U, out, info );
+        }
     }
     free(fr);
 
@@ -510,14 +512,14 @@ void STARCH_BENCHMARK(coherent_decode) (void)
     free(in_full);
 }
 
-bool STARCH_BENCHMARK_VERIFY(coherent_decode) (const int16_t *iq, int pos, unsigned thres, uint8_t *out, uint32_t *info)
+bool STARCH_BENCHMARK_VERIFY(coherent_decode) (const int16_t *iq, int pos, unsigned thres, uint32_t long_dfs, uint8_t *out, uint32_t *info)
 {
     uint8_t ref[14];
     uint32_t ref_info[COH_INFO_N];
 
     memset(ref, DEMOD2400X_BENCH_POISON, sizeof(ref));
     memset(ref_info, DEMOD2400X_BENCH_POISON, sizeof(ref_info));
-    starch_coherent_decode_generic_generic(iq, pos, thres, ref, ref_info);
+    starch_coherent_decode_generic_generic(iq, pos, thres, long_dfs, ref, ref_info);
 
     bool okay = true;
     for (int k = 0; k < 14; ++k) {

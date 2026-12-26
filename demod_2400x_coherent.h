@@ -54,9 +54,11 @@
 // samples. out: 14 bytes; q1, q2: quality of the two 56-bit halves (0..256);
 // rho2, rho2b: carrier coherence of each half in 1/1024 (~1024 for a stable
 // carrier); below COHERENT_RHO2 (first half) the bits aren't sliced.
+// The second half is only decoded if the DF in the first is in the set long_dfs (bit
+// 1<<N is DF N); otherwise its bytes, q2 and rho2b are 0.
 // Returns 0, or -1 if the frame runs past iq_len.
 int coherentDecode(const int16_t *iq, unsigned iq_len, int pos,
-                   uint8_t *out, unsigned *q1, unsigned *q2, unsigned *rho2, unsigned *rho2b);
+                   uint32_t long_dfs, uint8_t *out, unsigned *q1, unsigned *q2, unsigned *rho2, unsigned *rho2b);
 
 // Complex filter outputs (int32 I, Q, before rounding) at the chip centres
 // pos + 6k, k = 0 .. nchips-1: 16 preamble chips then 2 per data bit.

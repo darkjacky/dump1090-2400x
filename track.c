@@ -149,11 +149,26 @@ static struct aircraft *trackCreateAircraft(struct modesMessage *mm) {
 // Return the aircraft with the specified address, or NULL if no aircraft
 // exists with this address.
 //
+// Walking the list for every message is slow with hundreds of aircraft (one cache miss
+// each), so remember where the last one with each address hash was.
+static struct aircraft *find_cache[4096];
+
+static inline struct aircraft **findCacheSlot(uint32_t addr) {
+    return &find_cache[(addr ^ (addr >> 12)) & 4095];
+}
+
 static struct aircraft *trackFindAircraft(uint32_t addr) {
+    struct aircraft **slot = findCacheSlot(addr);
+    if (*slot && (*slot)->addr == addr)
+        return (*slot);
+
     struct aircraft *a = Modes.aircrafts;
 
     while(a) {
-        if (a->addr == addr) return (a);
+        if (a->addr == addr) {
+            *slot = a;
+            return (a);
+        }
         a = a->next;
     }
     return (NULL);
@@ -1385,6 +1400,11 @@ static void trackRemoveStaleAircraft(uint64_t now)
                 Modes.stats_current.single_message_aircraft++;
             if (!a->reliable)
                 Modes.stats_current.unreliable_aircraft++;
+
+            // Forget it in the lookup cache
+            struct aircraft **slot = findCacheSlot(a->addr);
+            if (*slot == a)
+                *slot = NULL;
 
             // Remove the element from the linked list, with care
             // if we are removing the first element

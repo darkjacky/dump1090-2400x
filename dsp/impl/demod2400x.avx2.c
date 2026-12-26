@@ -770,7 +770,7 @@ static int coh_half_avx2(const int16_t *iq, int pos, int first, unsigned thres, 
     return 1;
 }
 
-void STARCH_IMPL(coherent_decode, avx2) (const int16_t * restrict iq, int pos, unsigned thres,
+void STARCH_IMPL(coherent_decode, avx2) (const int16_t * restrict iq, int pos, unsigned thres, uint32_t long_dfs,
                                          uint8_t * restrict out, uint32_t * restrict info)
 {
     __m256i ci[5], cq[5];
@@ -788,7 +788,7 @@ void STARCH_IMPL(coherent_decode, avx2) (const int16_t * restrict iq, int pos, u
     if (!coh_half_avx2(iq, pos, 0, thres, ci, cq, out, &info[COH_INFO_RHO2], &info[COH_INFO_FINE], &info[COH_INFO_WIDE], &info[COH_INFO_Q1]))
         return;
     info[COH_INFO_DECODED] = 1;
-    // The second half whatever the DF says (as the magnitude decoder): scoring can
-    // correct the DF bits, and every short DF is one bit from a long one
+    if (!((long_dfs >> (out[0] >> 3)) & 1))
+        return;
     coh_half_avx2(iq, pos, COH_HALF, 0, ci, cq, out, &info[COH_INFO_RHO2B], &info[COH_INFO_FINE2], &info[COH_INFO_WIDE2], &info[COH_INFO_Q2]);
 }

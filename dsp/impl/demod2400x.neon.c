@@ -72,12 +72,13 @@ uint32x4_t isqrt_u32x4_neon(const uint32x4_t x)
 #endif
 }
 
-// demod_log8() of 4 filter outputs already rounded by UPSAMPLE_SHIFT, as bits >> 16 of the
+// demod_log8() of 4 filter outputs already rounded by UPSAMPLE_SHIFT (they fit in int16, and
+// a widening multiply is cheaper than a 32-bit one), as bits >> 16 of the
 // float of P + 1; log8_u8x8_neon() finishes 8 of them
 static inline __attribute__((always_inline))
-uint16x4_t log4_rounded_neon(int32x4_t si, int32x4_t sq)
+uint16x4_t log4_rounded_neon(int16x4_t si, int16x4_t sq)
 {
-    const uint32x4_t pwr = vreinterpretq_u32_s32(vmlaq_s32(vmulq_s32(si, si), sq, sq));
+    const uint32x4_t pwr = vreinterpretq_u32_s32(vmlal_s16(vmull_s16(si, si), sq, sq));
     return vshrn_n_u32(vreinterpretq_u32_f32(vcvtq_f32_u32(vaddq_u32(pwr, vdupq_n_u32(1)))), 16);
 }
 
@@ -92,7 +93,7 @@ uint8x8_t log8_u8x8_neon(uint16x4_t lo, uint16x4_t hi)
 static inline __attribute__((always_inline))
 uint16x4_t getlog4_neon(int32x4_t si, int32x4_t sq)
 {
-    return log4_rounded_neon(vrshrq_n_s32(si, UPSAMPLE_SHIFT), vrshrq_n_s32(sq, UPSAMPLE_SHIFT));
+    return log4_rounded_neon(vrshrn_n_s32(si, UPSAMPLE_SHIFT), vrshrn_n_s32(sq, UPSAMPLE_SHIFT));
 }
 
 // One phase of the upsampler for 8 consecutive windows; s[k] = I/Q at window + k
@@ -126,7 +127,7 @@ static inline __attribute__((always_inline))
 uint16x4_t getlog4_x2_neon(int32x4_t si2, int32x4_t sq2)
 {
     // rounded (2s) >> (UPSAMPLE_SHIFT + 1) == rounded s >> UPSAMPLE_SHIFT
-    return log4_rounded_neon(vrshrq_n_s32(si2, UPSAMPLE_SHIFT + 1), vrshrq_n_s32(sq2, UPSAMPLE_SHIFT + 1));
+    return log4_rounded_neon(vrshrn_n_s32(si2, UPSAMPLE_SHIFT + 1), vrshrn_n_s32(sq2, UPSAMPLE_SHIFT + 1));
 }
 
 // sum over k = 0..3 of x[k] * c[k], 8 windows -> lo and hi halves
@@ -905,7 +906,7 @@ static int coh_half_neon(const int16_t *iq, int pos, int first, unsigned thres,
     return 1;
 }
 
-void STARCH_IMPL(coherent_decode, neon) (const int16_t * restrict iq, int pos, unsigned thres,
+void STARCH_IMPL(coherent_decode, neon) (const int16_t * restrict iq, int pos, unsigned thres, uint32_t long_dfs,
                                          uint8_t * restrict out, uint32_t * restrict info)
 {
     int16x8_t ci[5][2];
@@ -923,8 +924,8 @@ void STARCH_IMPL(coherent_decode, neon) (const int16_t * restrict iq, int pos, u
                        &info[COH_INFO_RHO2], &info[COH_INFO_FINE], &info[COH_INFO_WIDE], &info[COH_INFO_Q1]))
         return;
     info[COH_INFO_DECODED] = 1;
-    // The second half whatever the DF says (as the magnitude decoder): scoring can
-    // correct the DF bits, and every short DF is one bit from a long one
+    if (!((long_dfs >> (out[0] >> 3)) & 1))
+        return;
     coh_half_neon(iq, pos, COH_HALF, 0, (const int16x8_t (*)[2]) ci, out,
                   &info[COH_INFO_RHO2B], &info[COH_INFO_FINE2], &info[COH_INFO_WIDE2], &info[COH_INFO_Q2]);
 }

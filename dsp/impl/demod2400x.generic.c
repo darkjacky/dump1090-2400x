@@ -389,7 +389,7 @@ static int coh_half_generic(const int16_t *iq, int pos, int first, unsigned thre
     return 1;
 }
 
-void STARCH_IMPL(coherent_decode, generic) (const int16_t * restrict iq, int pos, unsigned thres,
+void STARCH_IMPL(coherent_decode, generic) (const int16_t * restrict iq, int pos, unsigned thres, uint32_t long_dfs,
                                             uint8_t * restrict out, uint32_t * restrict info)
 {
     memset(out, 0, 14);
@@ -398,7 +398,7 @@ void STARCH_IMPL(coherent_decode, generic) (const int16_t * restrict iq, int pos
     if (!coh_half_generic(iq, pos, 0, thres, out, &info[COH_INFO_RHO2], &info[COH_INFO_FINE], &info[COH_INFO_WIDE], &info[COH_INFO_Q1]))
         return;
     info[COH_INFO_DECODED] = 1;
-    // The second half whatever the DF says (as the magnitude decoder): scoring can
-    // correct the DF bits, and every short DF is one bit from a long one
+    if (!((long_dfs >> (out[0] >> 3)) & 1))
+        return;
     coh_half_generic(iq, pos, COH_HALF, 0, out, &info[COH_INFO_RHO2B], &info[COH_INFO_FINE2], &info[COH_INFO_WIDE2], &info[COH_INFO_Q2]);
 }

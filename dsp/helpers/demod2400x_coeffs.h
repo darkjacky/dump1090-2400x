@@ -58,6 +58,8 @@ static const int8_t upsample_coeffs[5][8] = {
 _Static_assert(2 * UPSAMPLE_MAX_COMPONENT * UPSAMPLE_MAX_COMPONENT < (1LL << 31),
                "upsampler power can overflow: raise UPSAMPLE_SHIFT");
 
+_Static_assert(UPSAMPLE_MAX_COMPONENT < 32768, "rounded filter outputs must fit in int16 (NEON version)");
+
 // The phases are mirror images: phase 4-c is phase c reversed and phase 2 is symmetric.
 // With u[k] = x[k] + x[7-k] and v[k] = x[k] - x[7-k], k = 0..3:
 //   2 * out[c]   = sum pc[c][k] u[k] + sum mc[c][k] v[k]

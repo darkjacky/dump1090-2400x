@@ -249,21 +249,21 @@ static bool isShortPIMessage(const unsigned char *msg)
 
 #define UNCHECKED_SYNDROME 0xFFFFFFFFU
 
+// Possible DF values of the first byte of a message that could be a valid DF11/17/18
+// message after correction. See tools/df-correction-arrays.py for generator code.
+// This is used to shortcut message correction so that we don't bother computing a CRC over
+// messages that couldn't possibly become one of those message types.
+
+// These are bitsets, where the bit with value 1<<N represents a match for DF N
+static const uint32_t df_correctable_short[MODES_MAX_BITERRORS + 1] = {
+    0x00000800, 0x08008e08, 0x08008e08
+};
+static const uint32_t df_correctable_long[MODES_MAX_BITERRORS + 1] = {
+    0x00060000, 0x066f0006, 0x6fff066f
+};
+
 static int correctMessage(const unsigned char *in, unsigned char *out, uint32_t *short_syndrome, uint32_t *long_syndrome)
 {
-    // Possible DF values of the first byte of a message that could be a valid DF11/17/18
-    // message after correction. See tools/df-correction-arrays.py for generator code.
-    // This is used to shortcut message correction so that we don't bother computing a CRC over
-    // messages that couldn't possibly become one of those message types.
-
-    // These are bitsets, where the bit with value 1<<N represents a match for DF N
-    static const uint32_t df_correctable_short[MODES_MAX_BITERRORS + 1] = {
-        0x00000800, 0x08008e08, 0x08008e08
-    };
-    static const uint32_t df_correctable_long[MODES_MAX_BITERRORS + 1] = {
-        0x00060000, 0x066f0006, 0x6fff066f
-    };
-
     *short_syndrome = UNCHECKED_SYNDROME;
     *long_syndrome = UNCHECKED_SYNDROME;
 
@@ -343,6 +343,16 @@ static int correctMessage(const unsigned char *in, unsigned char *out, uint32_t 
     // Nothing more to try, we can't correct this one further
     memcpy(out, in, MODES_LONG_MSG_BYTES);
     return -1;
+}
+
+uint32_t modesUsableDFs(uint32_t *longs)
+{
+    const unsigned fix_df_bits = (Modes.fix_df ? Modes.nfix_crc : 0);
+
+    // DFs scoreModesMessage() handles, plus those correctMessage() can turn into DF11/17/18
+    *longs = (1U << 16) | (1U << 17) | (1U << 18) | (1U << 20) | (1U << 21) |
+             (Modes.enable_df24 ? 0xff000000U : 0) | df_correctable_long[fix_df_bits];
+    return (1U << 0) | (1U << 4) | (1U << 5) | (1U << 11) | df_correctable_short[fix_df_bits] | *longs;
 }
 
 // Score how plausible this ModeS message looks.

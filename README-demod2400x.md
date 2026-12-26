@@ -110,6 +110,18 @@ checked on a second from the same receiver, `--fix`:
 | Coherent attempts | - | 1,267,779 / 1,241,842 | 527,051 / 515,012 |
 | Demodulation CPU, Pi 4 (capture 1) | 4.6 s | 12.0 s | 9.8 s |
 
+A second round takes another 11% off without changing the output (8.8 s to 7.9 s for
+capture 1 on the Pi 4 with its other services stopped, so lower than in the table above):
+
+* the second 56 bits are only demodulated, and a frame only scored, if the received DF can
+  lead to an accepted message with the error correction in use (`modesUsableDFs()`)
+* the NEON upsampler computes its powers with 16-bit widening multiplies
+* aircraft are looked up through a small cache instead of walking the list per message
+
+On the Pi 4 the built-in wisdom already picks the fastest version of the kernels measured
+(`upsample12`, `locate_preamble`, `decode_bits`, `iqdata_conv_uc8`), and `-mcpu=cortex-a72`
+made no difference.
+
 `-DDEMOD_PROFILE` (in `CPPFLAGS`) prints the time spent in each stage at exit.
 These changes were written with Claude Code.
 

@@ -377,9 +377,25 @@ static void bestPhase(int peak, const uint8_t *udata, int nt, struct candidate *
 }
 
 
-// Demodulate the second 56 bits whatever the DF says: scoreModesMessage() can
-// correct the DF field, including the bit that selects 56 or 112 bits, so the
-// frame length is only known after scoring
+// scoreModesMessage() can correct the DF field, including the bit that selects 56 or 112
+// bits, so the frame length is only known after scoring. But many received DFs can't become
+// a long frame, or any frame, with the error correction in use: those need no second half,
+// or no scoring (see modesUsableDFs(); the options don't change while running)
+static uint32_t usable_dfs, long_dfs;
+
+static inline int dfIn(uint32_t set, const uint8_t *msg)
+{
+    return (set >> (msg[0] >> 3)) & 1;
+}
+
+// scoreModesMessage(), without the work for DFs it always rejects
+static inline int scoreFrame(const uint8_t *msg)
+{
+    return dfIn(usable_dfs, msg) ? (int) scoreModesMessage(msg) : (int) SR_UNKNOWN_DF;
+}
+
+
+// Demodulate the second 56 bits
 static void demodFrame(struct candidate *c, const uint8_t *udata, int nt)
 {
     c->quality2 = decodeShortAdbsData(c->pos + 12 * SHORT_FRAME, udata, nt, c->msg + MODES_SHORT_MSG_BYTES);
@@ -455,7 +471,7 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
     struct modesMessage mm;
 
     int score;
-    PROF(PF_SCORE, score = scoreModesMessage(c->msg));
+    PROF(PF_SCORE, score = scoreFrame(c->msg));
 
 #ifdef DEMOD_2400X_COHERENT
     const struct candidate *mag_c = c;      // the magnitude decoder's candidate
@@ -477,7 +493,7 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
         const int qb = c->quality / 16 < 16 ? c->quality / 16 : 16;
         Modes.stats_current.demod_coherent_tried++;
         int cr;
-        PROF(PF_COHERENT, cr = coherentDecode(iq, mag->validLength, c->pos, cc.msg, &q1, &cc.quality2, &rho2, &rho2b));
+        PROF(PF_COHERENT, cr = coherentDecode(iq, mag->validLength, c->pos, long_dfs, cc.msg, &q1, &cc.quality2, &rho2, &rho2b));
         if (cr == 0) {
             coh_stats.attempts++;
             coh_stats.q_attempts[qb]++;
@@ -489,7 +505,7 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
             coh_stats.coherent++;
             coh_stats.q_coherent[qb]++;
             int s2;
-            PROF(PF_COHSCORE, s2 = scoreModesMessage(cc.msg));
+            PROF(PF_COHSCORE, s2 = scoreFrame(cc.msg));
             if (COHERENT_MIX && s2 < SR_ACCEPT_THRESHOLD) {
                 // Each half from the other decoder in turn: the coherent first half with the
                 // magnitude second, then the magnitude first with the coherent second
@@ -570,7 +586,7 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
         }
         uint8_t cmsg[MODES_LONG_MSG_BYTES];
         unsigned q1, q2, rho2, rho2b;
-        if (coherentDecode(iq, mag->validLength, c->pos, cmsg, &q1, &q2, &rho2, &rho2b) == 0 && rho2 >= COHERENT_RHO2) {
+        if (coherentDecode(iq, mag->validLength, c->pos, 0xffffffffU, cmsg, &q1, &q2, &rho2, &rho2b) == 0 && rho2 >= COHERENT_RHO2) {
             const unsigned em = bitErrors(c->msg, mm.msg, mm.msgbits), ec = bitErrors(cmsg, mm.msg, mm.msgbits);
             coh_stats.diag_frames++;
             coh_stats.diag_mag_err[em < 3 ? em : 3]++;
@@ -640,7 +656,12 @@ static double searchFrames(const struct mag_buf *mag, struct staticdata_t *st, i
             continue;
         c.metric = st->metric[p];
 
-        PROF(PF_SECOND, demodFrame(&c, st->udata, nt));
+        if (dfIn(long_dfs, c.msg)) {
+            PROF(PF_SECOND, demodFrame(&c, st->udata, nt));
+        } else {
+            c.quality2 = 0;
+            memset(c.msg + MODES_SHORT_MSG_BYTES, 0, MODES_LONG_MSG_BYTES - MODES_SHORT_MSG_BYTES);
+        }
 
         double energy;
         int bits = emitFrame(mag, &c, (const int16_t *) mag->data, st, nt, &energy);
@@ -744,6 +765,13 @@ void demodulate2400x(struct mag_buf *mag)
    const unsigned newlen = mag->validLength - overlap;
    if (allocateBuffers(&stdata, MIN(mag->totalLength, overlap + DEMOD_BLOCK)) < 0)
        return;
+
+   usable_dfs = modesUsableDFs(&long_dfs);
+#ifdef DEMOD_2400X_COHERENT
+   // These experiments use both halves of every candidate
+   if (COHERENT_MIX || COHERENT_SAMPLES)
+       long_dfs = 0xffffffffU;
+#endif
 
    // Magnitudes of the whole buffer for adaptive gain (made once, see getMagnitude())
    uint16_t *amag = NULL;
