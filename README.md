@@ -16,6 +16,21 @@ it can be used to contribute crowd-sourced flight tracking data to FlightAware.
 It is designed to build as a Debian package, but should also be buildable on
 many other Linux or Unix-like systems.
 
+## Credits
+
+* **Aircraft database** (`public_html/db`): the
+  [Mictronics aircraft database](https://github.com/Mictronics/aircraft-database),
+  as published on 2026-12-21 by wiedehopf in
+  [tar1090-db](https://github.com/wiedehopf/tar1090-db). It is made available under the
+  [Open Data Commons Attribution License (ODC-By 1.0)](https://opendatacommons.org/licenses/by/1-0/).
+  Aircraft it has no type for come from FlightAware's database and historical data from
+  Virtual Radar Server. Details: [tools/README.aircraft-db.md](tools/README.aircraft-db.md).
+* **DEMOD_2400X demodulator**: Charles Baud,
+  [CharlesBaud/dump1090](https://github.com/CharlesBaud/dump1090/tree/demod-2400x-dev).
+  The changes made here are described in [README-demod2400x.md](README-demod2400x.md).
+* **dump1090-fa**: [FlightAware](https://github.com/flightaware/dump1090) and the earlier
+  dump1090 authors.
+
 ## DEMOD_2400X demodulator (this branch)
 
 This branch adds an alternative Mode S demodulator for 2.4 MHz SDR input
