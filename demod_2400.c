@@ -582,6 +582,63 @@ void demodulate2400iq(struct mag_buf *mag)
 #endif
 
 
+// Search for Mode A/C framing pulses. flags[k] says if sample first + k passes the tests at the
+// top of the loop in demodulate2400AC(); F2 has to pass the same ones, 48 or 49 samples later
+// (f2_clock - f1_clock is 87 * 14 = 1218, plus up to 1 sample of phase, / 25). Without branches,
+// so the compiler can vectorize it: on a busy channel a lot of samples look like one pulse,
+// very few like two at the right distance.
+#define AC_CHUNK 4096
+#define AC_F2_OFFSET 48
+struct modeac_scan {
+    const uint16_t *m;
+    unsigned mlen;                          // samples to search
+    uint16_t min_level;
+    unsigned first, last;                   // flags[] can answer for first .. last - 1
+    uint8_t flags[AC_CHUNK + AC_F2_OFFSET + 1];
+};
+
+static void modeACScanChunk(struct modeac_scan *s, unsigned first)
+{
+    const uint16_t * restrict m = s->m + first;
+    uint8_t * restrict flags = s->flags;
+    const uint16_t min_level = s->min_level;
+
+    s->first = first;
+    s->last = (s->mlen - first < AC_CHUNK ? s->mlen : first + AC_CHUNK);
+
+    const int n = (int) (s->last - first) + AC_F2_OFFSET + 1;
+    for (int k = 0; k < n; ++k) {
+        const uint16_t level = (uint16_t) (((unsigned) m[k] + m[k + 1]) >> 1);
+        flags[k] = (uint8_t) ((m[k - 1] < m[k]) & (m[k + 2] <= m[k]) &
+                              (m[k + 2] <= m[k + 1]) & (level >= min_level));
+    }
+}
+
+// First sample from 'from' on that may start a Mode A/C message, or mlen
+static unsigned modeACNext(struct modeac_scan *s, unsigned from)
+{
+    while (from < s->mlen) {
+        if (from >= s->last)
+            modeACScanChunk(s, from);
+
+        const uint8_t *f = s->flags + (from - s->first);
+        const uint8_t *end = s->flags + (s->last - s->first);
+        for (; f + 8 <= end; f += 8) {
+            uint64_t f1, f2a, f2b;
+            memcpy(&f1, f, 8);
+            memcpy(&f2a, f + AC_F2_OFFSET, 8);
+            memcpy(&f2b, f + AC_F2_OFFSET + 1, 8);
+            if (f1 & (f2a | f2b))
+                break;
+        }
+        for (; f < end; ++f)
+            if (f[0] & (f[AC_F2_OFFSET] | f[AC_F2_OFFSET + 1]))
+                return s->first + (unsigned) (f - s->flags);
+        from = s->last;
+    }
+    return s->mlen;
+}
+
 void demodulate2400AC(struct mag_buf *mag)
 {
     struct modesMessage mm;
@@ -598,7 +655,16 @@ void demodulate2400AC(struct mag_buf *mag)
     double noise_stddev = sqrt(mag->mean_power - mag->mean_level * mag->mean_level); // Var(X) = E[(X-E[X])^2] = E[X^2] - (E[X])^2
     unsigned noise_level = (unsigned) ((mag->mean_power + noise_stddev) * 65535 + 0.5);
 
-    for (f1_sample = 1; f1_sample < mlen; ++f1_sample) {
+    if (noise_level * 2 > 65535)
+        return;     // no pulse can be 6dB above this
+
+    static struct modeac_scan scan;
+    scan.m = m;
+    scan.mlen = mlen;
+    scan.min_level = (uint16_t) (noise_level * 2);
+    scan.first = scan.last = 0;
+
+    for (f1_sample = modeACNext(&scan, 1); f1_sample < mlen; f1_sample = modeACNext(&scan, f1_sample + 1)) {
         // Mode A/C messages should match this bit sequence:
 
         // bit #     value

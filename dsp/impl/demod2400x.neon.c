@@ -56,11 +56,7 @@ static inline __attribute__((always_inline))
 uint32x4_t isqrt_u32x4_neon(const uint32x4_t x)
 {
     const float32x4_t f = vcvtq_f32_u32(x);
-#ifdef __aarch64__
-    // sqrt is correctly rounded, so after adding 2^-6 truncation is exact or one too large
-    const uint32x4_t q = vcvtq_u32_f32(vaddq_f32(vsqrtq_f32(f), vdupq_n_f32(1.0f / 64)));
-    return vaddq_u32(q, vcgtq_u32(vmulq_u32(q, q), x));
-#else
+    // Not vsqrtq_f32 on AArch64 either: it is exact but far slower on a Cortex-A72
     // Reciprocal square root estimate + one Newton step: within one either way
     // (worst error 0.57 for x < 2^31)
     float32x4_t r = vrsqrteq_f32(f);
@@ -69,7 +65,6 @@ uint32x4_t isqrt_u32x4_neon(const uint32x4_t x)
     q = vaddq_u32(q, vcgtq_u32(vmulq_u32(q, q), x));     // too large: -1
     const uint32x4_t q1 = vaddq_u32(q, vdupq_n_u32(1));
     return vsubq_u32(q, vcleq_u32(vmulq_u32(q1, q1), x)); // too small: +1
-#endif
 }
 
 // demod_log8() of 4 filter outputs already rounded by UPSAMPLE_SHIFT (they fit in int16, and
@@ -178,6 +173,75 @@ void upsample_mirror8_neon(const int16x8x2_t * restrict s, const int16x4_t * res
 }
 #undef MAC4
 
+// upsample_mirror8_neon() for the present coefficients with half the multiplies: the small ones
+// are done as 16-bit adds and shifts on 8 lanes. With |u|, |v| <= 4096 (12-bit input):
+//   phase 0/4: pc = 7 d - e + 140 u3,          mc = w0 + 112 v3
+//   phase 1/3: pc = 19 d - 8 u0 - u2 + 156 u3, mc = w1 + 62 v3
+//   phase 2:   pc = 24 d - 10 u0 + 162 u3
+//   d = u1 - 2 u2, e = 3 u0 + 2 u2, w0 = v1 - v0 - 4 v2, w1 = v1 - 5 v2 (all within int16)
+static const int16_t upsample_fast_pc[3][4] = { { -3, 7, -16, 140 }, { -8, 19, -39, 156 }, { -10, 24, -48, 162 } };
+static const int16_t upsample_fast_mc[3][4] = { { -1, 1, -4, 112 }, { 0, 1, -5, 62 }, { 0, 0, 0, 0 } };
+
+// Their multipliers, in registers: the compiler would otherwise load each one again from
+// memory for every multiply, as it knows they are constants
+typedef struct { int16x4_t a, b, c; } upsample_fast_coeffs_neon_t;
+
+static inline __attribute__((always_inline)) upsample_fast_coeffs_neon_t upsample_fast_coeffs_neon(void)
+{
+    static const int16_t k[12] = { 7, 19, 24, 140,  156, 162, 8, 10,  112, 62, 0, 0 };
+    upsample_fast_coeffs_neon_t r = { vld1_s16(k), vld1_s16(k + 4), vld1_s16(k + 8) };
+    __asm__ ("" : "+w" (r.a), "+w" (r.b), "+w" (r.c));      // hide the values from the compiler
+    return r;
+}
+
+typedef struct { int32x4_t p0[2], p1[2], p2[2], m0[2], m1[2]; } upsample_sums_neon_t;
+
+static inline __attribute__((always_inline))
+void upsample_fast_sums_neon(const int16x8_t x0, const int16x8_t x1, const int16x8_t x2, const int16x8_t x3,
+                             const int16x8_t x4, const int16x8_t x5, const int16x8_t x6, const int16x8_t x7,
+                             const int16x4_t a, const int16x4_t b, const int16x4_t c, upsample_sums_neon_t *r)
+{
+    const int16x8_t u0 = vaddq_s16(x0, x7), u1 = vaddq_s16(x1, x6), u2 = vaddq_s16(x2, x5), u3 = vaddq_s16(x3, x4);
+    const int16x8_t v0 = vsubq_s16(x0, x7), v1 = vsubq_s16(x1, x6), v2 = vsubq_s16(x2, x5), v3 = vsubq_s16(x3, x4);
+    const int16x8_t d = vsubq_s16(u1, vaddq_s16(u2, u2));
+    const int16x8_t s02 = vaddq_s16(u0, u2), e = vaddq_s16(vaddq_s16(s02, s02), u0);
+    const int16x8_t t = vsubq_s16(v1, vshlq_n_s16(v2, 2));
+    const int16x8_t w0 = vsubq_s16(t, v0), w1 = vsubq_s16(t, v2);
+
+#define HALF(h, get)                                                                                    \
+    r->p0[h] = vsubw_s16(vmlal_lane_s16(vmull_lane_s16(get(d), a, 0), get(u3), a, 3), get(e));          \
+    r->p1[h] = vsubw_s16(vmlsl_lane_s16(vmlal_lane_s16(vmull_lane_s16(get(d), a, 1), get(u3), b, 0),    \
+                                        get(u0), b, 2), get(u2));                                       \
+    r->p2[h] = vmlsl_lane_s16(vmlal_lane_s16(vmull_lane_s16(get(d), a, 2), get(u3), b, 1), get(u0), b, 3); \
+    r->m0[h] = vaddw_s16(vmull_lane_s16(get(v3), c, 0), get(w0));                                       \
+    r->m1[h] = vaddw_s16(vmull_lane_s16(get(v3), c, 1), get(w1))
+
+    HALF(0, vget_low_s16);
+    HALF(1, vget_high_s16);
+#undef HALF
+}
+
+// 8 windows; lo = I/Q samples 0..7 from the first one's start, hi = 8..15
+static inline __attribute__((always_inline))
+void upsample_fast8_neon(const int16x8x2_t lo, const int16x8x2_t hi, const upsample_fast_coeffs_neon_t k,
+                         uint8x8_t * restrict ph)
+{
+    upsample_sums_neon_t i, q;
+#define X(c, n) vextq_s16(lo.val[c], hi.val[c], n)
+    upsample_fast_sums_neon(lo.val[0], X(0, 1), X(0, 2), X(0, 3), X(0, 4), X(0, 5), X(0, 6), X(0, 7), k.a, k.b, k.c, &i);
+    upsample_fast_sums_neon(lo.val[1], X(1, 1), X(1, 2), X(1, 3), X(1, 4), X(1, 5), X(1, 6), X(1, 7), k.a, k.b, k.c, &q);
+#undef X
+
+#define LOG8(op, p, m) log8_u8x8_neon(getlog4_x2_neon(op(i.p[0], i.m[0]), op(q.p[0], q.m[0])),          \
+                                      getlog4_x2_neon(op(i.p[1], i.m[1]), op(q.p[1], q.m[1])))
+    ph[0] = LOG8(vaddq_s32, p0, m0);
+    ph[4] = LOG8(vsubq_s32, p0, m0);
+    ph[1] = LOG8(vaddq_s32, p1, m1);
+    ph[3] = LOG8(vsubq_s32, p1, m1);
+#undef LOG8
+    ph[2] = log8_u8x8_neon(getlog4_x2_neon(i.p2[0], q.p2[0]), getlog4_x2_neon(i.p2[1], q.p2[1]));
+}
+
 #ifdef __aarch64__
 // out[5*w + c] = ph[c][w], w = 0..7: bytes 8c + w of { ph[0] ph[1], ph[2] ph[3], ph[4] }
 static const uint8_t interleave5_u8_tbl[3][16] = {
@@ -259,6 +323,8 @@ int STARCH_IMPL(upsample12, neon) (const int16_t * restrict in, int len, uint8_t
    const int mirrored = upsample_coeffs_mirrored();
    int16_t pc4[3][4], mc4[3][4];
    upsample_mirror_coeffs(pc4, mc4);
+   const int fast = mirrored && !memcmp(pc4, upsample_fast_pc, sizeof(pc4)) && !memcmp(mc4, upsample_fast_mc, sizeof(mc4));
+   const upsample_fast_coeffs_neon_t fk = upsample_fast_coeffs_neon();
    int16x4_t pc[3], mc[3];
    for (int c = 0; c < 3; c++) {
        pc[c] = vld1_s16(pc4[c]);
@@ -267,13 +333,24 @@ int STARCH_IMPL(upsample12, neon) (const int16_t * restrict in, int len, uint8_t
 
    // 8 windows at a time for each phase, a block at a time so the outputs
    // can be put in order then split into the 6 phases with vector loads/stores
-   for (; n + UPSAMPLE_BLOCK <= nw; n += UPSAMPLE_BLOCK) {
+   for (; n + UPSAMPLE_BLOCK < nw; n += UPSAMPLE_BLOCK) {      // <: reads 1 sample past the last window
        uint8_t tmp[5 * UPSAMPLE_BLOCK + 8] __attribute__((aligned(16))); // tmp[o - 5*n]
 
-       for (int w = 0; w < UPSAMPLE_BLOCK; w += 8) {
-           uint8x8_t ph[5];
-           upsample8_neon(in + 2 * (n + w), mirrored, pc, mc, ph);
-           interleave5_u8x8_neon(ph, tmp + 5 * w);
+       if (fast) {
+           int16x8x2_t lo = vld2q_s16(in + 2 * n);
+           for (int w = 0; w < UPSAMPLE_BLOCK; w += 8) {
+               uint8x8_t ph[5];
+               const int16x8x2_t hi = vld2q_s16(in + 2 * (n + w + 8));
+               upsample_fast8_neon(lo, hi, fk, ph);
+               interleave5_u8x8_neon(ph, tmp + 5 * w);
+               lo = hi;
+           }
+       } else {
+           for (int w = 0; w < UPSAMPLE_BLOCK; w += 8) {
+               uint8x8_t ph[5];
+               upsample8_neon(in + 2 * (n + w), mirrored, pc, mc, ph);
+               interleave5_u8x8_neon(ph, tmp + 5 * w);
+           }
        }
 
        // 5*n is a multiple of 6, so tmp[6*m + r] -> oo[r * stride + 5*n/6 + m]

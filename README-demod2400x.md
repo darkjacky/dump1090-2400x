@@ -99,28 +99,45 @@ The generator and checker are in [sim/](sim/).
 ## Fewer coherent attempts (this fork)
 
 This fork skips coherent attempts that are unlikely to rescue a frame, judged by
-the bit quality, the preamble metric and whether the DF is one dump1090 decodes
-(`COHERENT_GATE_DF` and `COHERENT_GATE_OTHER` in `demod_2400x_coherent.h`; build
-with both 0 for the original behaviour). It was tuned on one 60 s RTL-SDR capture and
-checked on a second from the same receiver, `--fix`:
+the bit quality, the preamble metric, the DF and whether an earlier, better candidate
+overlaps this one (`coherentGate()`; settings in `demod_2400x_coherent.h`, build with
+`-DCOHERENT_GATE_SCORE=0` for the original behaviour). It was tuned on one 60 s RTL-SDR
+capture and checked on a second from the same receiver, `--fix`:
 
 | | Stock | Original DEMOD_2400X | This fork |
 |---|---|---|---|
-| Messages (capture 1 / 2) | 86,565 / 86,978 | 126,096 / 125,978 | 125,418 / 125,301 |
-| Coherent attempts | - | 1,267,779 / 1,241,842 | 527,051 / 515,012 |
-| Demodulation CPU, Pi 4 (capture 1) | 4.6 s | 12.0 s | 9.8 s |
+| Messages (capture 1 / 2) | 86,565 / 86,978 | 126,096 / 125,978 | 125,305 / 125,227 |
 
-A second round takes another 11% off without changing the output (8.8 s to 7.9 s for
-capture 1 on the Pi 4 with its other services stopped, so lower than in the table above):
+## Less CPU for the same output (this fork)
+
+None of these change the decoded messages:
 
 * the second 56 bits are only demodulated, and a frame only scored, if the received DF can
   lead to an accepted message with the error correction in use (`modesUsableDFs()`)
-* the NEON upsampler computes its powers with 16-bit widening multiplies
+* the NEON upsampler does the small filter coefficients with 16-bit adds, and keeps the
+  others in registers
+* the NEON input conversion estimates square roots (then corrects them, so they are still
+  exact) instead of using the slow `fsqrt`
+* a bitmap rules out nearly all uncorrectable CRC syndromes without a table search
 * aircraft are looked up through a small cache instead of walking the list per message
+* pieces of 8192 samples instead of 32768, which suits the L2 cache the Pi 4's cores share
+* Mode A/C (`--modeac`) looks for both framing pulses at once, without branches
+
+CPU for 60 s of signal (capture 1) on a Pi 4, next to a live receiver and another SDR decoder:
+
+| | Demodulation | Reading and conversion |
+|---|---|---|
+| Previous commit | 8.8 s | 1.6 s |
+| Now | 7.5 s | 1.2 s |
+| Previous commit, with `--modeac` | 11.3 s | 1.6 s |
+| Now, with `--modeac` | 8.5 s | 1.2 s |
+
+Running live on that Pi 4 (`--modeac`, adaptive gain), dump1090 went from 29.6% to about
+22.5% of a core with no dropped samples (single 45 s readings).
 
 On the Pi 4 the built-in wisdom already picks the fastest version of the kernels measured
 (`upsample12`, `locate_preamble`, `decode_bits`, `iqdata_conv_uc8`), and `-mcpu=cortex-a72`
-made no difference.
+made no difference. The 32-bit ARM build of these changes hasn't been tested.
 
 `-DDEMOD_PROFILE` (in `CPPFLAGS`) prints the time spent in each stage at exit.
 These changes were written with Claude Code.

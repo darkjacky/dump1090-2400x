@@ -16,17 +16,21 @@
 #ifndef COHERENT_GATE
 #define COHERENT_GATE   96u     // minimum magnitude quality of the first 56 bits to try
 #endif
-// Second gate, on things already known when the magnitude bits fail: the quality plus a
-// third of the preamble metric (capped), against a higher threshold when the DF isn't one
-// dump1090 decodes. On a busy RTL-SDR capture 98% of attempts rescued nothing, and 65% had
-// such a DF but gave only 9% of the rescues. Both 0: only COHERENT_GATE, as before.
-#ifndef COHERENT_GATE_DF
-#define COHERENT_GATE_DF    140u    // DF 0, 4, 5, 11, 16, 17, 18, 20, 21 (and 24-31 with --enable-df24)
+// Second gate, on things already known when the magnitude bits fail (coherentGate()):
+//   4 * quality + 3 * preamble metric (capped) - 2 * how much better an earlier candidate
+//   that overlaps this one was (-80..40, in units of quality + metric / 3)
+// against a threshold that depends on the DF. Candidates overlapping a better one are mostly
+// data bits of that frame that look like a preamble. Fitted by logistic regression to a busy
+// RTL-SDR capture, where 98% of attempts rescued nothing, and rounded.
+// COHERENT_GATE_SCORE 0: only COHERENT_GATE, as in the original.
+#ifndef COHERENT_GATE_SCORE
+#define COHERENT_GATE_SCORE   650   // DF 0, 4, 5, 11, 17, 20, 21
 #endif
-#ifndef COHERENT_GATE_OTHER
-#define COHERENT_GATE_OTHER 169u    // any other DF: needs a bit error in the DF itself
-#endif
+#define COHERENT_GATE_RARE    260   // added for DF 16 and 18
+#define COHERENT_GATE_FIXABLE 280   // added for other DFs one bit from one that is decoded
+#define COHERENT_GATE_OTHER   520   // added for any other DF
 #define COHERENT_METRIC_CAP 192u
+#define COHERENT_OVERLAP    768     // 12 MHz samples: preamble and 56 bits
 #ifndef COHERENT_RHO2
 #define COHERENT_RHO2   614     // minimum carrier coherence, in 1/1024 (0.6)
 #endif

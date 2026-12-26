@@ -351,6 +351,17 @@ static struct errorinfo *prepareErrorTable(int bits, int max_correct, int max_de
     return table;
 }
 
+// One bit per value of a syndrome's low 16 bits: set if any correctable syndrome has them.
+// Nearly all syndromes of undecodable messages are ruled out here, without a search.
+static uint8_t syndromeFilter_short[8192], syndromeFilter_long[8192];
+
+static void prepareSyndromeFilter(uint8_t *filter, const struct errorinfo *table, int size)
+{
+    memset(filter, 0, 8192);
+    for (int i = 0; i < size; ++i)
+        filter[(table[i].syndrome & 0xffff) >> 3] |= (uint8_t) (1 << (table[i].syndrome & 7));
+}
+
 // Precompute syndrome tables for 56- and 112-bit messages.
 void modesChecksumInit(int fixBits)
 {
@@ -378,6 +389,9 @@ void modesChecksumInit(int fixBits)
         fprintf(stderr, "done.\n");
         break;
     }
+
+    prepareSyndromeFilter(syndromeFilter_short, bitErrorTable_short, bitErrorTableSize_short);
+    prepareSyndromeFilter(syndromeFilter_long, bitErrorTable_long, bitErrorTableSize_long);
 }
 
 // Given an error syndrome and message length, return
@@ -398,6 +412,10 @@ struct errorinfo *modesChecksumDiagnose(uint32_t syndrome, int bitlen)
     else { table = bitErrorTable_long; tablesize = bitErrorTableSize_long; }
 
     if (!table)
+        return NULL;
+
+    const uint8_t *filter = (bitlen == 56 ? syndromeFilter_short : syndromeFilter_long);
+    if (!((filter[(syndrome & 0xffff) >> 3] >> (syndrome & 7)) & 1))
         return NULL;
 
     ei.syndrome = syndrome;

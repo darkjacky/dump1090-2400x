@@ -98,16 +98,6 @@ static void cohReport(void)
                 coh_stats.diag_coh_better, coh_stats.diag_coh_worse);
 }
 
-// Is a candidate the magnitude bits didn't decode worth a coherent attempt?
-static inline int worthCoherent(unsigned quality, unsigned metric, unsigned df)
-{
-    const uint32_t known = (1U << 0) | (1U << 4) | (1U << 5) | (1U << 11) | (1U << 16) | (1U << 17) |
-                           (1U << 18) | (1U << 20) | (1U << 21) | (Modes.enable_df24 ? 0xff000000U : 0);
-    const unsigned q = quality + MIN(metric, COHERENT_METRIC_CAP) / 3;
-
-    return quality >= COHERENT_GATE && q >= (((known >> df) & 1) ? COHERENT_GATE_DF : COHERENT_GATE_OTHER);
-}
-
 static int scoreIsKnown(int score)
 {
     switch (score) {
@@ -132,9 +122,12 @@ static unsigned bitErrors(const uint8_t *a, const uint8_t *b, int bits)
 
 // New samples per pass. Each FIFO buffer (about 131k samples) is demodulated in
 // pieces this size, so the 12 MHz data (5 bytes per input sample) stays in the
-// L2 cache between the upsample, the preamble search and the decodes. Only this
+// L2 cache between the upsample, the preamble search and the decodes (on a Pi 4 all cores
+// share it, and 8192 is 6% faster than 32768 next to another SDR decoder). Only this
 // demodulator: the FIFO, the SDR drivers and the stock demodulator are unchanged.
-#define DEMOD_BLOCK 32768
+#ifndef DEMOD_BLOCK
+#define DEMOD_BLOCK 8192
+#endif
 
 // The metric index is this many 12 MHz samples (3 input samples, the FIR delay)
 // before the true start of the preamble
@@ -347,17 +340,19 @@ static inline __attribute__((always_inline)) int isPeak(const uint8_t *metric, i
 }
 
 
-// Does any of the 8 metric bytes at 'm' reach PEAMBLE_THRES? (exact: bytes below
-// 128 get 128 - THRES added without carrying into the next byte; bytes from 128 up
-// have their top bit set already)
-_Static_assert(PEAMBLE_THRES >= 1 && PEAMBLE_THRES <= 128, "anyAboveThres8() needs 1 <= PEAMBLE_THRES <= 128");
-static inline __attribute__((always_inline)) int anyAboveThres8(const uint8_t *m)
+// Number of zero bytes at the start of the 8 at 'm' (0..8). locate_preamble() zeroes metrics
+// below PEAMBLE_THRES, so none of those can be a peak
+static inline __attribute__((always_inline)) int leadingZeros8(const uint8_t *m)
 {
-    const uint64_t ones = 0x0101010101010101ULL;
     uint64_t x;
     memcpy(&x, m, sizeof(x));
-    uint64_t y = (x & (0x7f * ones)) + (128 - PEAMBLE_THRES) * ones;
-    return ((x | y) & (0x80 * ones)) != 0;
+    if (!x)
+        return 8;
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    return __builtin_ctzll(x) / 8;
+#else
+    return __builtin_clzll(x) / 8;
+#endif
 }
 
 
@@ -393,6 +388,52 @@ static inline int scoreFrame(const uint8_t *msg)
 {
     return dfIn(usable_dfs, msg) ? (int) scoreModesMessage(msg) : (int) SR_UNKNOWN_DF;
 }
+
+
+#ifdef DEMOD_2400X_COHERENT
+// The latest candidates (positions relative to the current piece), to see which ones overlap
+#define RECENT_N 16
+static struct { int pos; int strength; } recent[RECENT_N];
+static unsigned recent_n;
+
+static inline int candidateStrength(const struct candidate *c)
+{
+    return (int) (c->quality + MIN(c->metric, COHERENT_METRIC_CAP) / 3);
+}
+
+static inline void recentAdd(const struct candidate *c)
+{
+    recent[recent_n % RECENT_N].pos = c->pos;
+    recent[recent_n % RECENT_N].strength = candidateStrength(c);
+    recent_n++;
+}
+
+// Is a candidate the magnitude bits didn't decode (the last one added) worth a coherent attempt?
+static inline int coherentGate(const struct candidate *c)
+{
+    if (c->quality < COHERENT_GATE)
+        return 0;
+    if (!COHERENT_GATE_SCORE)
+        return 1;
+
+    const uint32_t common = (1U << 0) | (1U << 4) | (1U << 5) | (1U << 11) | (1U << 17) | (1U << 20) | (1U << 21);
+    const uint32_t rare = (1U << 16) | (1U << 18);
+    const int need = COHERENT_GATE_SCORE + (dfIn(common, c->msg) ? 0 : dfIn(rare, c->msg) ? COHERENT_GATE_RARE :
+                                            dfIn(usable_dfs, c->msg) ? COHERENT_GATE_FIXABLE : COHERENT_GATE_OTHER);
+    const int own = (int) (4 * c->quality + 3 * MIN(c->metric, COHERENT_METRIC_CAP));
+    if (own + 2 * 80 < need)
+        return 0;
+
+    int best = 0;
+    for (unsigned k = 2; k <= RECENT_N && k <= recent_n; k++) {
+        const unsigned r = (recent_n - k) % RECENT_N;
+        if (c->pos - recent[r].pos >= COHERENT_OVERLAP)
+            break;
+        best = MAX(best, recent[r].strength);
+    }
+    return own - 2 * MIN(MAX(best - candidateStrength(c), -80), 40) >= need;
+}
+#endif
 
 
 // Demodulate the second 56 bits
@@ -441,11 +482,10 @@ static int fineTiming(int pos, const uint8_t *msg, int bits, const uint8_t *udat
     int best = pos;
     int32_t best_corr = INT32_MIN;
 
-    if (pos < 2 || pos + 2 + 6 * (16 + 2 * bits) > nt)
-        return pos;
-
     for (int k = 0; k < 5; k++) {
         int t = pos + order[k];
+        if (t < 0 || t + 6 * (16 + 2 * bits) > nt)
+            continue;       // outside this piece
         const uint8_t *u = &udata[(t % 6) * stride + t / 6 + 16];     // first data chip
         int32_t corr = 0;
 
@@ -478,9 +518,9 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
     struct candidate cc;                    // its coherent version, if that decodes
 
     // Coherent second pass for frames the magnitude bits don't decode. Only worth
-    // trying for candidates whose bits already look fairly clean (worthCoherent());
+    // trying for candidates whose bits already look fairly clean (coherentGate());
     // the kernel itself stops early when the carrier isn't coherent (rho2 gate).
-    if (Modes.coherent && score < SR_ACCEPT_THRESHOLD && worthCoherent(c->quality, c->metric, c->msg[0] >> 3)) {
+    if (Modes.coherent && score < SR_ACCEPT_THRESHOLD && coherentGate(c)) {
         static int registered;
         if (!registered) {
             registered = 1;
@@ -641,8 +681,11 @@ static double searchFrames(const struct mag_buf *mag, struct staticdata_t *st, i
     for (p = MAX(1, st->next_start); p <= last; p++) {
 
         // Most of the metric is noise below the threshold: skip it 8 at a time
-        while (p + 7 <= last && !anyAboveThres8(st->metric + p))
+        int zeros = 0;
+        while (p + 7 <= last && (zeros = leadingZeros8(st->metric + p)) == 8)
             p += 8;
+        if (p + 7 <= last)
+            p += zeros;
         if (p > last)
             break;
 
@@ -655,6 +698,9 @@ static double searchFrames(const struct mag_buf *mag, struct staticdata_t *st, i
         if (c.quality < DATA_THRES)
             continue;
         c.metric = st->metric[p];
+#ifdef DEMOD_2400X_COHERENT
+        recentAdd(&c);
+#endif
 
         if (dfIn(long_dfs, c.msg)) {
             PROF(PF_SECOND, demodFrame(&c, st->udata, nt));
@@ -675,6 +721,10 @@ static double searchFrames(const struct mag_buf *mag, struct staticdata_t *st, i
     // A skip that runs past 'limit' carries on into the next buffer,
     // whose position 0 is this buffer's 'limit'
     st->next_start = MAX(1, p - limit);
+#ifdef DEMOD_2400X_COHERENT
+    for (unsigned k = 0; k < RECENT_N; k++)
+        recent[k].pos -= limit;
+#endif
     return energy_sum;
 }
 
@@ -694,6 +744,10 @@ static void demodulateBlock(struct mag_buf *mag, struct staticdata_t *st, uint16
    // No usable skip from the previous buffer
    if (!st->prev_mlen || (mag->flags & MAGBUF_DISCONTINUOUS))
        st->next_start = 0;
+#ifdef DEMOD_2400X_COHERENT
+   if (mag->flags & MAGBUF_DISCONTINUOUS)
+       recent_n = 0;
+#endif
 
    st->prev_mlen = newlen;
 
