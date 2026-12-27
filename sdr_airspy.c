@@ -411,8 +411,8 @@ static void measureLevels(struct mag_buf *buf)
 void airspyBeginBuffer(struct mag_buf *buf)
 {
     buffer_noise = noisePower((const int16_t *) magbuf_sample(buf, 0), buf->validLength);
-    if (sdrCurrentIndex() == 0)
-        measureLevels(buf);     // for the noise statistics and Mode A/C, which only the main radio does
+    if (sdrCurrentIndex() == 0 || Modes.mode_ac)
+        measureLevels(buf);     // for Mode A/C, and the main radio's noise statistics
     if (opt.gain < 0)
         autoGain();
 }

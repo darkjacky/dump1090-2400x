@@ -932,7 +932,7 @@ int main(int argc, char **argv) {
 #ifdef DEMOD_2400X
                 demod_magnitude = NULL;     // this buffer's magnitudes aren't made yet
 #endif
-                struct sdr_radio *radio = sdrBeginBuffer(buf);
+                sdrBeginBuffer(buf);
 #ifdef DEMOD_2400X
                 if (Modes.demod_2400x) {
                     // A switch between demodulators is a gap for the one taking over
@@ -947,7 +947,7 @@ int main(int argc, char **argv) {
                 } else
 #endif
                     demodulate2400(buf);
-                if (Modes.mode_ac && radio == sdrMain()) {
+                if (Modes.mode_ac) {
                     demodulate2400AC(buf);
                 }
 

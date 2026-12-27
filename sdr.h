@@ -34,7 +34,7 @@
 //
 // The main radio is the first one of --device-type, and the only one whose messages have
 // timestamps: clocks of different radios have nothing to do with each other, and MLAT needs one
-// clock. Adaptive gain, Mode A/C and the "local" part of the statistics are also about it.
+// clock. Adaptive gain and the "local" part of the statistics are also about it.
 
 #define SDR_MAX_RADIOS 4
 

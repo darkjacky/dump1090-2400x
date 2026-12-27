@@ -2291,7 +2291,7 @@ void useModesMessage(struct modesMessage *mm) {
         return;
 
     // Duplicates only stay out of the counters: they are tracked and forwarded as usual
-    if (Modes.dedup && mm->msgtype >= 0 && mm->msgtype < 32 && mm->source != SOURCE_MLAT)
+    if (Modes.dedup && mm->msgtype >= 0 && mm->msgtype <= 32 && mm->source != SOURCE_MLAT)
         mm->duplicate = dedupCheck(mm->msg, mm->msgbits / 8, mm->receiver, mstime());
 
     if (mm->duplicate) {

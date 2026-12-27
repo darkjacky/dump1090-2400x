@@ -1014,6 +1014,10 @@ static void send_stratux_heartbeat(struct net_service *service)
 //=========================================================================
 //
 void modesQueueOutput(struct modesMessage *mm, struct aircraft *a) {
+    // Mode A/C replies don't say which aircraft they are from, so nobody else could tell that copies
+    // from other radios are copies: only pass on the main radio's
+    if (mm->msgtype == 32 && !mm->remote && mm->receiver != 0)
+        return;
 
     // Delegate to the format-specific outputs, each of which makes its own decision about filtering messages
     modesSendSBSOutput(mm, a);

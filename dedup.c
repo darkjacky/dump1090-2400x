@@ -25,6 +25,7 @@
 
 #define DEDUP_ENTRIES 16384      // power of 2; more than arrive within DEDUP_WINDOW
 #define DEDUP_BUCKETS 4096       // power of 2
+#define MODEAC_MARK 0xFF         // first byte; a Mode S message that starts like this is a long one
 
 struct dedup_entry {
     uint64_t time;               // arrival of the first copy
@@ -49,10 +50,19 @@ static unsigned dedupHash(const uint8_t *msg, unsigned bytes)
 
 int dedupCheck(const uint8_t *msg, unsigned bytes, unsigned source, uint64_t now)
 {
+    // Mode A/C has 2 bytes. Extend it to something that is never a valid short Mode S message
+    uint8_t modeac[MODES_SHORT_MSG_BYTES] = { MODEAC_MARK };
+    if (bytes == MODEAC_MSG_BYTES) {
+        memcpy(modeac + MODES_SHORT_MSG_BYTES - MODEAC_MSG_BYTES, msg, MODEAC_MSG_BYTES);
+        msg = modeac;
+        bytes = MODES_SHORT_MSG_BYTES;
+    }
     if (bytes < MODES_SHORT_MSG_BYTES || bytes > MODES_LONG_MSG_BYTES)
         return 0;
 
-    const uint64_t receiver = 1ULL << (source & 63);
+    // Network connections share the bits that aren't for local radios
+    const uint64_t receiver = 1ULL << (source < SDR_MAX_RADIOS ? source :
+                                       SDR_MAX_RADIOS + (source - SDR_MAX_RADIOS) % (64 - SDR_MAX_RADIOS));
     uint32_t *bucket = &newest[dedupHash(msg, bytes)];
 
     // Find the oldest copy that this receiver hasn't delivered yet

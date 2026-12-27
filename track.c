@@ -940,7 +940,8 @@ struct aircraft *trackUpdateFromMessage(struct modesMessage *mm)
 
     if (mm->msgtype == 32) {
         // Mode A/C, just count it (we ignore SPI)
-        modeAC_count[modeAToIndex(mm->squawk)]++;
+        if (!mm->duplicate)
+            modeAC_count[modeAToIndex(mm->squawk)]++;
         return NULL;
     }
 

@@ -25,7 +25,7 @@
 #define DEDUP_WINDOW 250
 #endif
 
-// Returns 1 if another receiver already delivered this transmission, else 0.
+// Returns 1 if another receiver already delivered this transmission, else 0. For Mode S and Mode A/C.
 //   msg, bytes:  the message
 //   source:      which receiver it is from (modesMessage.receiver)
 //   now:         time in milliseconds

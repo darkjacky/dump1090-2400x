@@ -39,7 +39,7 @@ By hand it is:
     dump1090 --device-type rtlsdr,airspy ...
 
 **The order matters**: the first receiver in the list is the main one. It provides the timestamps for
-MLAT, and only it does adaptive gain and Mode A/C. With an RTL-SDR and an Airspy, use `rtlsdr,airspy`.
+MLAT, and only it does adaptive gain. With an RTL-SDR and an Airspy, use `rtlsdr,airspy`.
 You can use one device of each type.
 
 ## Compiling
@@ -191,6 +191,9 @@ If there is more than one source, or a problem with one, the web page lists them
 
 "beast" and "mlat" appear when there have been any, and say "disconnected" when their connection is
 gone. A receiver that doesn't work has a red "error", with the reason as its tooltip.
+
+With `--modeac`, all receivers decode Mode A/C replies and those are part of these numbers. The feeders only
+get those of the main receiver, because the replies don't say which aircraft they are from.
 
 The total is less than the sum of the rows, since both receivers get most messages. Copies count as one
 within 250 ms (`dedup.c`). That is only about the counters: all copies are still tracked and forwarded.
