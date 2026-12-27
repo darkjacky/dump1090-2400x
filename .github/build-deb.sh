@@ -17,7 +17,7 @@ apt-get build-dep -qy --no-install-recommends ./
 {
     echo "dump1090-fa ($version) stable; urgency=medium"
     echo
-    echo "  * Automated build, see https://github.com/darkjacky/dump1090-2400x/releases"
+    echo "  * Automated build, see https://github.com/darkjacky/dump1090-airspy-demod2400x/releases"
     echo
     echo " -- $(sed -n 's/^Maintainer: //p' debian/control)  $(date -R)"
     echo

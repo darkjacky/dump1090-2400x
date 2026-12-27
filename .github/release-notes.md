@@ -9,4 +9,4 @@ dump1090-fa with the DEMOD_2400X demodulator, Airspy support and several receive
 | `..._amd64.deb` | PCs with an Intel or AMD processor |
 
 `. /etc/os-release; echo $VERSION_CODENAME; dpkg --print-architecture` shows which one you need. Install it with
-`sudo apt install ./dump1090-fa_....deb`. [More about the packages](https://github.com/darkjacky/dump1090-2400x#packages)
+`sudo apt install ./dump1090-fa_....deb`. [More about the packages](https://github.com/darkjacky/dump1090-airspy-demod2400x#packages)

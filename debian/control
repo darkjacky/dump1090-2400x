@@ -12,8 +12,8 @@ Build-Depends: debhelper(>=12),
   libusb-1.0-0-dev <!custom> <rtlsdr> <bladerf> <hackrf> <limesdr>,
   pkg-config, libncurses5-dev
 Standards-Version: 3.9.3
-Homepage: https://github.com/darkjacky/dump1090-2400x
-Vcs-Git: https://github.com/darkjacky/dump1090-2400x.git
+Homepage: https://github.com/darkjacky/dump1090-airspy-demod2400x
+Vcs-Git: https://github.com/darkjacky/dump1090-airspy-demod2400x.git
 
 Package: dump1090-fa
 Architecture: any

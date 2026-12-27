@@ -48,7 +48,7 @@ and MLAT.
 
 ## Packages
 
-The [latest release](https://github.com/darkjacky/dump1090-2400x/releases/latest) has packages for Debian
+The [latest release](https://github.com/darkjacky/dump1090-airspy-demod2400x/releases/latest) has packages for Debian
 and Raspberry Pi OS, bookworm (12) and trixie (13): 64-bit ARM (`arm64`), 32-bit ARM (`armhf`, from the
 Raspberry Pi 2 on) and Intel/AMD (`amd64`). This shows which one you need:
 
