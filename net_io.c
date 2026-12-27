@@ -787,9 +787,12 @@ static void modesSendSBSOutput(struct modesMessage *mm, struct aircraft *a) {
     }
 
     p = safe_snprintf(p, end, "\r\n");
-    }
 
-    completeWrite(&Modes.sbs_out, p);
+    if (p < end)
+        completeWrite(&Modes.sbs_out, p);
+    else
+        fprintf(stderr, "sbs: output too large (max %d, overran by %d)\n", buflen, (int) (p - end));
+    }
 }
 
 static void send_sbs_heartbeat(struct net_service *service)
@@ -2284,6 +2287,10 @@ void writeJsonToFile(const char *file, char * (*generator) (const char *,int*))
     snprintf(pathbuf, PATH_MAX, "/data/%s", file);
     pathbuf[PATH_MAX-1] = 0;
     content = generator(pathbuf, &len);
+    if (!content) {
+        ratelimitWriteError("out of memory (while updating %s/%s)", Modes.json_dir, file);
+        goto error_1;       // keep the previous file
+    }
 
     if (write(fd, content, len) != len) {
         ratelimitWriteError("failed to write to %s (while updating %s/%s): %s", tmppath, Modes.json_dir, file, strerror(errno));
