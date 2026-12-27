@@ -62,6 +62,8 @@ struct client {
     int    modeac_requested;             // 1 if this Beast output connection has asked for A/C
     int    verbatim_requested;           // 1 if this Beast output connection has asked for verbatim mode
     int    local_requested;              // 1 if this Beast output connection has asked for local-only mode
+    bool   sent_mlat;                    // has this input connection sent MLAT results,
+    bool   sent_messages;                // or messages from a receiver?
 };
 
 // Common writer state for all output sockets of one type

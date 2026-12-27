@@ -51,10 +51,12 @@ a problem:
     ADS-B Message Rate:   2500.0/sec
       rtlsdr:             2000.0/sec
       airspy:             2100.0/sec
-      beast:                 5.0/sec
+      beast:               500.0/sec
+      mlat:                  5.0/sec
 
-"beast" is everything that comes in over the network, including MLAT results. A radio that doesn't
-work has "error" instead of a rate, with the reason as its tooltip.
+"beast" is what other receivers send over the network, in Beast or AVR format. "mlat" is the results
+that MLAT clients send back. Both only appear once there are any. A radio that doesn't work has
+"error" instead of a rate, with the reason as its tooltip.
 
 The total counts a transmission once if several sources received it within 250 ms (`dedup.c`), so it
 is less than the sum. That only affects the counters: all copies are still tracked and forwarded.

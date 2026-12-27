@@ -71,7 +71,8 @@ void sdrWatch();                    // call often: notices radios that stopped s
 
 // Main thread: count a message, from any source. Returns false if it's not to be used
 bool sdrCountMessage(struct modesMessage *mm);
-uint64_t sdrRemoteMessages();       // from the network
+uint64_t sdrRemoteMessages();       // from receivers on the network
+uint64_t sdrMlatMessages();         // MLAT results, also from the network
 
 unsigned sdrCount();                // number of radios
 void sdrGetInfo(unsigned index, struct sdr_info *info);

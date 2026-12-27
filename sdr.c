@@ -190,7 +190,7 @@ static unsigned radio_count;
 static __thread struct sdr_radio *current;
 
 static struct decoder_settings base_decoder;    // from the command line: for the network and most radios
-static uint64_t remote_messages;
+static uint64_t remote_messages, mlat_messages;
 
 // --device-type, in order
 static const sdr_handler *requested[SDR_MAX_RADIOS];
@@ -716,7 +716,10 @@ void sdrEndBuffer()
 bool sdrCountMessage(struct modesMessage *mm)
 {
     if (mm->remote) {
-        ++remote_messages;
+        if (mm->source == SOURCE_MLAT)
+            ++mlat_messages;
+        else
+            ++remote_messages;
         return true;
     }
 
@@ -737,6 +740,11 @@ bool sdrCountMessage(struct modesMessage *mm)
 uint64_t sdrRemoteMessages()
 {
     return remote_messages;
+}
+
+uint64_t sdrMlatMessages()
+{
+    return mlat_messages;
 }
 
 void sdrGetInfo(unsigned index, struct sdr_info *info)

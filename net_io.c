@@ -161,6 +161,8 @@ struct client *createGenericClient(struct net_service *service, int fd)
     c->modeac_requested = 0;
     c->verbatim_requested = (service == Modes.beast_verbatim_service || service == Modes.beast_verbatim_local_service);
     c->local_requested = (service == Modes.beast_verbatim_local_service);
+    c->sent_mlat = false;
+    c->sent_messages = false;
     Modes.clients = c;
 
     moveNetClient(c, service);
@@ -1225,6 +1227,15 @@ static int handleBeastCommand(struct client *c, char *p) {
     return 0;
 }
 
+// Remember what an input connection is used for, see appendSources()
+static void noteClientInput(struct client *c, const struct modesMessage *mm)
+{
+    if (mm->source == SOURCE_MLAT)
+        c->sent_mlat = true;
+    else
+        c->sent_messages = true;
+}
+
 //
 //=========================================================================
 //
@@ -1322,6 +1333,7 @@ static int decodeBinMessage(struct client *c, char *p) {
             }
         }
 
+        noteClientInput(c, &mm);
         useModesMessage(&mm);
     }
     return (0);
@@ -1494,6 +1506,7 @@ static int decodeHexMessage(struct client *c, char *hex) {
         }
     }
 
+    noteClientInput(c, &mm);
     useModesMessage(&mm);
     return (0);
 }
@@ -1753,14 +1766,30 @@ static char *appendSources(char *p, char *end, bool details)
         p = safe_snprintf(p, end, "}");
     }
 
-    bool connected = false;
+    // External sources and MLAT results, once there have been any. A connection that didn't send
+    // anything yet might be either
+    bool receiver_connected = false, mlat_connected = false;
     for (const struct client *c = Modes.clients; c; c = c->next) {
-        if (c->service && (c->service->read_handler == decodeBinMessage || c->service->read_handler == decodeHexMessage))
-            connected = true;
+        if (c->service && (c->service->read_handler == decodeBinMessage || c->service->read_handler == decodeHexMessage)) {
+            const bool unknown = !c->sent_messages && !c->sent_mlat;
+            receiver_connected = receiver_connected || c->sent_messages || unknown;
+            mlat_connected = mlat_connected || c->sent_mlat || unknown;
+        }
     }
-    if (connected || sdrRemoteMessages())
-        p = safe_snprintf(p, end, "%s{\"name\":\"beast\",\"messages\":%llu,\"status\":\"%s\"}",
-                          count ? "," : "", (unsigned long long) sdrRemoteMessages(), connected ? "ok" : "disconnected");
+
+    const struct { const char *name; uint64_t messages; bool connected; } remote[2] = {
+        { "beast", sdrRemoteMessages(), receiver_connected },
+        { "mlat", sdrMlatMessages(), mlat_connected }
+    };
+    const char *separator = count ? "," : "";
+    for (unsigned i = 0; i < 2; ++i) {
+        if (!remote[i].messages)
+            continue;
+        p = safe_snprintf(p, end, "%s{\"name\":\"%s\",\"messages\":%llu,\"status\":\"%s\"}",
+                          separator, remote[i].name, (unsigned long long) remote[i].messages,
+                          remote[i].connected ? "ok" : "disconnected");
+        separator = ",";
+    }
     return p;
 }
 

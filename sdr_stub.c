@@ -98,16 +98,23 @@ void sdrGetInfo(unsigned index, struct sdr_info *info)
     info->name = "none";
 }
 
-static uint64_t remote_messages;
+static uint64_t remote_messages, mlat_messages;
 
 bool sdrCountMessage(struct modesMessage *mm)
 {
-    MODES_NOTUSED(mm);
-    ++remote_messages;
+    if (mm->source == SOURCE_MLAT)
+        ++mlat_messages;
+    else
+        ++remote_messages;
     return true;
 }
 
 uint64_t sdrRemoteMessages()
 {
     return remote_messages;
+}
+
+uint64_t sdrMlatMessages()
+{
+    return mlat_messages;
 }

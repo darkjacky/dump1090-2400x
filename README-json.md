@@ -36,10 +36,10 @@ This file contains dump1090's list of recently seen aircraft. The keys are:
 
  * now: the time this file was generated, in seconds since Jan 1 1970 00:00:00 GMT (the Unix epoch).
  * messages: the total number of Mode S messages processed since dump1090 started. A transmission that several sources received counts once (unless `--no-dedup` is used).
- * sources: an array with an object for each radio, and one named "beast" for everything that comes in over the network, if there is anything. Each has:
-   * name: the SDR type, e.g. "rtlsdr" or "airspy", or "beast"
+ * sources: an array with an object for each radio, one named "beast" for messages that come in over the network from other receivers, and one named "mlat" for MLAT results. The last two are only there once there have been any. Each has:
+   * name: the SDR type, e.g. "rtlsdr" or "airspy", or "beast" or "mlat"
    * messages: number of messages from this source since dump1090 started, including those that other sources received too
-   * status: "ok"; "error" for a radio that isn't working (dump1090 keeps trying to get RTL-SDR and Airspy devices working again); or "disconnected" for "beast" if there was input over the network before but there are no connections now
+   * status: "ok"; "error" for a radio that isn't working (dump1090 keeps trying to get RTL-SDR and Airspy devices working again); or "disconnected" for "beast" and "mlat" if there was input before but the connection is gone
    * error: the reason. Only present if status is "error".
  * aircraft: an array of JSON objects, one per known aircraft. Each aircraft has the following keys. Keys will be omitted if data is not available.
    * hex: the 24-bit ICAO identifier of the aircraft, as 6 hex digits. The identifier may start with '~', this means that the address is a non-ICAO address (e.g. from TIS-B).
