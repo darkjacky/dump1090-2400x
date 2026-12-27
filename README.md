@@ -38,7 +38,7 @@ dump1090 can use an Airspy Mini or R2 directly, alone or at the same time as ano
     dump1090 --device-type rtlsdr,airspy ...
 
 The web page shows the message rate of each. If one fails, dump1090 keeps running with the other. On a
-Raspberry Pi 4, an RTL-SDR and an Airspy Mini together take 60% of one core, against 135% for dump1090
+Raspberry Pi 4, an RTL-SDR and an Airspy Mini together take 52% of one core, against 135% for dump1090
 and airspy_adsb.
 
 ![Message rate on the web page: the total, and below it rtlsdr, airspy and mlat](images/message-rates.png)

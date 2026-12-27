@@ -231,10 +231,11 @@ aircraft, `--modeac` and adaptive gain, 64-bit. 100% is one of the four cores:
 | Before: dump1090 with the RTL-SDR | 23% | |
 | Before: airspy_adsb with the Airspy | 112% | |
 | **Before, together** | **135%** | 3399 |
-| **Now: one dump1090 with both** | **60%** | 3469 |
+| One dump1090 with both, first version | 60% | 3469 |
+| **Now** | **52%** | 3443 |
 
-"Before" was measured over 40 seconds, with airspy_adsb's options `-f 2 -e 60 -C 65 -w 5 -E 60 -P 5`, "now" over 18 minutes for the CPU and one minute for the messages, right after each other. The
-small difference in messages can be the traffic. No samples were lost, and it used 23 MB of memory.
+"Before" was measured over 40 seconds, with airspy_adsb's options `-f 2 -e 60 -C 65 -w 5 -E 60 -P 5`, the first version over 18 minutes for the CPU and one minute for the messages, right after each other, and "now" over one minute, later that day. The
+small differences in messages can be the traffic: the last two give identical output for the same recording. No samples were lost, and it used 23 MB of memory.
 
 If it is too much for a slower system, lower `--airspy-effort` first.
 
