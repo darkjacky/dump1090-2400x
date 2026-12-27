@@ -56,6 +56,17 @@ gen.add_function(
 gen.add_function(
    name = 'decode_bits',
    argtypes = ['const uint8_t *', 'unsigned', 'uint8_t *', 'unsigned *'])
+gen.add_function(
+   name = 'timing_corr',
+   argtypes = ['const uint8_t *', 'const uint8_t *', 'int'],
+   returntype = 'int32_t')
+gen.add_function(
+   name = 'weakest_bits',
+   argtypes = ['const uint8_t *', 'const uint8_t *', 'int', 'int', 'int *', 'int *'])
+gen.add_function(
+   name = 'subtract_frame',
+   argtypes = ['const int16_t *', 'int16_t *', 'int', 'int', 'const uint8_t *', 'int', 'int', 'float *'],
+   returntype = 'int')
 
 gen.add_flavor(
     name = 'generic',

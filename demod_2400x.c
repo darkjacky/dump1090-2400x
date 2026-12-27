@@ -24,7 +24,7 @@
 
 // Stage profile, printed at exit: build with CPPFLAGS=-DDEMOD_PROFILE (x86 cycles, elsewhere ns)
 #ifdef DEMOD_PROFILE
-enum { PF_UPSAMPLE, PF_LOCATE, PF_SEARCH, PF_PHASE, PF_SECOND, PF_SCORE, PF_COHERENT, PF_COHSCORE, PF_ACCEPT, PF_USE, PF_N };
+enum { PF_UPSAMPLE, PF_LOCATE, PF_SEARCH, PF_PHASE, PF_SECOND, PF_SCORE, PF_COHERENT, PF_COHSCORE, PF_ACCEPT, PF_USE, PF_SUBTRACT, PF_REMOVE, PF_REFRESH, PF_AGAIN, PF_N };
 static struct { uint64_t t, n; } prof[PF_N];
 static inline uint64_t profNow(void)
 {
@@ -38,7 +38,7 @@ static inline uint64_t profNow(void)
 }
 static void profReport(void)
 {
-    static const char *name[PF_N] = { "upsample12", "locate_preamble", "search (all below)", " best phase", " second half", " score", " coherent kernel", " coherent score", " accepted: decode, timing", " accepted: useModesMessage" };
+    static const char *name[PF_N] = { "upsample12", "locate_preamble", "search (all below)", " best phase", " second half", " score", " coherent kernel", " coherent score", " accepted: decode, timing", " accepted: useModesMessage", "subtract, search again", " remove", " refresh", " search again" };
     const double all = prof[PF_UPSAMPLE].t + prof[PF_LOCATE].t + prof[PF_SEARCH].t;
     for (int i = 0; i < PF_N; i++)
         fprintf(stderr, "prof %-28s %5.1f%% %9llu calls %9.0f each\n", name[i], 100.0 * prof[i].t / all,
@@ -178,6 +178,40 @@ struct candidate {
     unsigned quality2;                  // the same for the second 56 bits (0..256 if from the coherent pass)
     uint8_t msg[MODES_LONG_MSG_BYTES];  // demodulated frame
 };
+
+// --subtract: frames decoded in this piece, and those of the previous one that run into it
+#define REMOVE_MAX 256
+struct removed {
+    int pos;                            // metric index
+    int start, bits, cut;               // data bits (12 MHz), those before the piece already dropped
+    uint8_t msg[MODES_LONG_MSG_BYTES];
+    float level;
+    float under;                        // power where the frame has no pulse, in the worst part
+};
+static struct removed removed_all[SDR_MAX_RADIOS][REMOVE_MAX], *removed = removed_all[0];      // per radio
+static int removed_counts[SDR_MAX_RADIOS], removed_n;
+static float floors[SDR_MAX_RADIOS];     // quiet level between the pulses of frames
+#ifndef SUBTRACT_OFFSET
+#define SUBTRACT_OFFSET 110             // from fineTiming() to the start of the data bits, for the RTL-SDR and the Airspy
+#endif
+static int second_pass;                 // searching what is left after subtracting
+static int search_to;                   // .. until here
+#define LATER_MAX 1024
+static struct candidate later[LATER_MAX];       // candidates whose expensive attempts wait until it's known if anything can be subtracted
+static int later_n, retry;                      // retry: making those attempts
+
+// Subtract frames with this many times the quiet level in their empty chips. All of them (0): 0.5% more messages, for a quarter more CPU
+#define SUBTRACT_UNDER 3
+// Added in the second search, to the data threshold (this skips nothing that the coherent decoder could
+// still use) and to the thresholds of coherentGate()
+#define SUBTRACT_DATA_THRES 20
+#define SUBTRACT_GATE 75
+
+struct span { int from, to; };          // 'to' isn't included
+static const struct span *spans;        // the changed samples
+static int spans_n, span_at;
+static struct { unsigned long removed, failed, found, spans, samples, searched, total; } sub_stats;
+
 
 
 #ifdef DEMOD_2400X_COHERENT
@@ -492,13 +526,6 @@ static double signalPower(const int16_t *iq, int pos, int bits, double *energy)
 static int fineTiming(int pos, const uint8_t *msg, int bits, const uint8_t *udata, int nt)
 {
     static const int order[5] = { 0, -1, 1, -2, 2 };   // ties go to the nearest to 'pos'
-    static uint16_t mag[256];
-    if (!mag[255])
-        for (int l = 0; l < 256; l++)
-            mag[l] = (uint16_t) lrint(exp2(l / 16.0));
-    int32_t sign[MODES_LONG_MSG_BITS];      // 0 for a 1, -1 for a 0
-    for (int i = 0; i < bits; i++)
-        sign[i] = ((msg[i >> 3] >> (7 - (i & 7))) & 1) - 1;
     int stride = NU_STRIDE(nt);
     int best = pos;
     int32_t best_corr = INT32_MIN;
@@ -507,13 +534,7 @@ static int fineTiming(int pos, const uint8_t *msg, int bits, const uint8_t *udat
         int t = pos + order[k];
         if (t < 0 || t + 6 * (16 + 2 * bits) > nt)
             continue;       // outside this piece
-        const uint8_t *u = &udata[(t % 6) * stride + t / 6 + 16];     // first data chip
-        int32_t corr = 0;
-
-        for (int i = 0; i < bits; i++) {
-            int d = mag[u[2 * i]] - mag[u[2 * i + 1]];                  // first chip - second
-            corr += (d ^ sign[i]) - sign[i];                            // d or -d
-        }
+        const int32_t corr = starch_timing_corr(&udata[(t % 6) * stride + t / 6 + 16], msg, bits);
         if (corr > best_corr) {
             best_corr = corr;
             best = t;
@@ -535,54 +556,6 @@ static int fineTiming(int pos, const uint8_t *msg, int bits, const uint8_t *udat
 #define WEAK_BITS 8
 #endif
 
-// The 'want' (up to 16) least certain bits of a frame in order, the first one first if they are
-// equal, not looking at the DF. Their numbers go to 'bit' and their costs to 'c'
-static void weakestBits(const uint8_t * restrict u, const uint8_t * restrict msg, int bits, int want, int *bit, int *c)
-{
-    // Cost of each bit
-    uint8_t cost[MODES_LONG_MSG_BITS];
-    for (int b = 0; b < bits; b += 8) {
-        const unsigned m = msg[b >> 3];
-        for (int k = 0; k < 8; k++) {
-            const uint8_t x = u[2 * (b + k)], y = u[2 * (b + k) + 1];
-            const uint8_t d = x > y ? x - y : y - x;
-            const uint8_t differs = (uint8_t) ((x > y) != ((m >> (7 - k)) & 1));
-            cost[b + k] = differs ? d >> 2 : d;
-        }
-    }
-
-    // Sorted list of cost * 256 + bit, filled up with zeros at the start. Adding x to it:
-    // entries up to x stay, the others move up by one, so each new one is
-    // min(old, max(the old one before it, x)). That needs no branches, and is quick with SIMD
-    enum { N = 16 };
-    uint16_t list[N + 1];               // list[0] is always 0
-    for (int k = 0; k <= N; k++)
-        list[k] = k <= N - want ? 0 : 0xffff;
-    for (int i = 5; i < bits; i++) {
-        const uint16_t x = (uint16_t) (cost[i] << 8 | i);
-        if (x >= list[N])
-            continue;
-#ifdef __ARM_NEON
-        const uint16x8_t v = vdupq_n_u16(x);
-        const uint16x8_t a = vld1q_u16(list), b = vld1q_u16(list + 8);
-        const uint16x8_t a1 = vld1q_u16(list + 1), b1 = vld1q_u16(list + 9);
-        vst1q_u16(list + 1, vminq_u16(a1, vmaxq_u16(a, v)));
-        vst1q_u16(list + 9, vminq_u16(b1, vmaxq_u16(b, v)));
-#else
-        uint16_t old[N];
-        memcpy(old, list, sizeof(old));
-        for (int k = 0; k < N; k++) {
-            const uint16_t m = old[k] > x ? old[k] : x;
-            list[k + 1] = list[k + 1] < m ? list[k + 1] : m;
-        }
-#endif
-    }
-    for (int k = 0; k < want; k++) {
-        bit[k] = list[N + 1 - want + k] & 0xff;
-        c[k] = list[N + 1 - want + k] >> 8;
-    }
-}
-
 static int repairWeakBits(int pos, uint8_t *msg, const uint8_t *udata, int nt)
 {
     const uint32_t parity = (1U << 0) | (1U << 4) | (1U << 5) | (1U << 16) | (1U << 20) | (1U << 21);
@@ -595,7 +568,7 @@ static int repairWeakBits(int pos, uint8_t *msg, const uint8_t *udata, int nt)
     const uint8_t *u = &udata[(pos % 6) * NU_STRIDE(nt) + pos / 6 + 16];
 
     int bit[WEAK_BITS], c[WEAK_BITS];
-    weakestBits(u, msg, bits, WEAK_BITS, bit, c);
+    starch_weakest_bits(u, msg, bits, WEAK_BITS, bit, c);
 
     // What has to become 0 (DF11: but for the interrogator ID; DF17), or a known address
     const uint32_t syndrome = modesChecksum(msg, bits);
@@ -685,7 +658,7 @@ static inline int iidCommon(unsigned iid)
 #define DF11_FLIPS 3            // .. and up to how many flips
 #endif
 _Static_assert(WEAK_BITS <= 16 && DEEP_BITS <= 16 && DEEP_PARITY_BITS <= DEEP_BITS && DF11_BITS <= DEEP_BITS,
-               "weakestBits() finds up to 16");
+               "starch_weakest_bits() finds up to 16");
 #define DEEP_SETS (1 + DEEP_BITS + DEEP_BITS * (DEEP_BITS - 1) / 2)
 #define DEEP_HASH 512
 
@@ -702,7 +675,7 @@ static int repairDeep(int pos, uint8_t *msg, const uint8_t *udata, int nt)
 
     const int n = is_parity ? DEEP_PARITY_BITS : df == 11 ? DF11_BITS : DEEP_BITS;
     int bit[DEEP_BITS], c[DEEP_BITS];
-    weakestBits(u, msg, bits, n, bit, c);
+    starch_weakest_bits(u, msg, bits, n, bit, c);
 
     const uint32_t syndrome = modesChecksum(msg, bits);
     uint32_t syn[DEEP_BITS];
@@ -797,8 +770,263 @@ static int repairDeep(int pos, uint8_t *msg, const uint8_t *udata, int nt)
 #undef FLIP
     return __builtin_popcount(best);
 }
+
+// The last undamaged DF17 of each kind from an aircraft, from any radio, to check a filled in one against.
+// A known address isn't enough: wrong bits elsewhere would give a real aircraft a wrong position
+enum { SENT_EVEN, SENT_ODD, SENT_VELOCITY, SENT_IDENT, SENT_STATUS, SENT_TARGET, SENT_OPERATION, SENT_KINDS };
+static struct sent { uint32_t addr; uint64_t seen, at[SENT_KINDS]; uint8_t ca; uint64_t me[SENT_KINDS]; } sent[4096];
+
+// Bits first..last of the 56 bits of an ADS-B message, counted from 1 as in the standard
+#define ME(me, first, last) ((unsigned) ((me) >> (56 - (last))) & ((1U << ((last) - (first) + 1)) - 1))
+
+static uint64_t meOf(const uint8_t *msg)
+{
+    uint64_t me = 0;
+    for (int i = 4; i < 11; i++)
+        me = me << 8 | msg[i];
+    return me;
+}
+
+static int sentKind(uint64_t me)
+{
+    const unsigned type = ME(me, 1, 5);
+    return type >= 9 && type <= 18 ? (ME(me, 22, 22) ? SENT_ODD : SENT_EVEN) :
+        type == 19 ? SENT_VELOCITY : type >= 1 && type <= 4 ? SENT_IDENT :
+        type == 28 ? SENT_STATUS : type == 29 ? SENT_TARGET : type == 31 ? SENT_OPERATION : -1;
+}
+
+static struct sent *sentBy(uint32_t addr, int add)
+{
+    struct sent *oldest = NULL;
+    for (unsigned n = 0, h = (addr * 2654435761U) >> 20; n < 16; n++, h++) {
+        struct sent * const e = &sent[h & 4095];
+        if (e->addr == addr && e->seen)
+            return e;
+        if (!oldest || e->seen < oldest->seen)
+            oldest = e;
+    }
+    if (!add)
+        return NULL;
+    memset(oldest, 0, sizeof(*oldest));
+    oldest->addr = addr;
+    return oldest;
+}
+
+static void sentAdd(const uint8_t *msg, uint32_t addr, uint64_t now)
+{
+    const uint64_t me = meOf(msg);
+    const int kind = sentKind(me);
+    if (kind < 0)
+        return;
+    struct sent * const e = sentBy(addr, 1);
+    e->ca = msg[0] & 7;
+    e->seen = e->at[kind] = now;
+    e->me[kind] = me;
+}
+
+static int altitude12(unsigned ac)      // in feet; steps of 25 feet only
+{
+    return ac & 0x10 ? (int) (((ac & 0xfe0) >> 1) | (ac & 15)) * 25 - 1000 : -100000;
+}
+
+static int speedOf(uint64_t me, int sign)       // knots, of the sign bit and the 10 bits after it
+{
+    const int v = (int) ME(me, sign + 1, sign + 10) - 1;
+    return ME(me, sign, sign) ? -v : v;
+}
+
+// Does this message fit what the aircraft sent just before? 0 if there is nothing to compare it with
+static int fitsAircraft(const uint8_t *msg, uint32_t addr, uint64_t now)
+{
+    const uint64_t me = meOf(msg);
+    const int kind = sentKind(me);
+    const struct sent * const e = kind < 0 ? NULL : sentBy(addr, 0);
+    if (!e || !e->at[kind] || e->ca != (msg[0] & 7))
+        return 0;
+    const uint64_t old = e->me[kind];
+    const int ms = abs((int) (int64_t) (now - e->at[kind]));
+
+    if (kind == SENT_EVEN || kind == SENT_ODD) {
+        const uint64_t v = e->me[SENT_VELOCITY];
+        if (ms > 10000 || !e->at[SENT_VELOCITY] || abs((int) (int64_t) (now - e->at[SENT_VELOCITY])) > 10000 ||
+            ME(v, 6, 8) != 1 || !ME(v, 15, 24) || !ME(v, 26, 35))
+            return 0;
+        if (ME(me, 1, 8) != ME(old, 1, 8) || ME(me, 21, 21) != ME(old, 21, 21))
+            return 0;           // type (its accuracy), alert, antenna, time
+        const int alt = altitude12(ME(me, 9, 20)), old_alt = altitude12(ME(old, 9, 20));
+        if (alt == -100000 || old_alt == -100000)
+            return 0;
+        // The altitude moves on with the vertical rate, the position with the speed. Both position
+        // values are in steps of about 5 m (360 degrees / 60 or fewer zones / 2^17)
+        const double t = (double) (int64_t) (now - e->at[kind]) / 1000;
+        const int rate = ((int) ME(v, 38, 46) - 1) * (ME(v, 37, 37) ? -64 : 64);        // feet per minute
+        if (!ME(v, 38, 46) || fabs(alt - old_alt - rate * t / 60) > 50 + 15 * fabs(t))
+            return 0;
+        const double step = 0.5144 / 5.1, room = 20 + 8 * fabs(t);
+        const double lat = (int) ((ME(me, 23, 39) - ME(old, 23, 39) + 65536) & 131071) - 65536 - speedOf(v, 25) * t * step;
+        const double lon = (int) ((ME(me, 40, 56) - ME(old, 40, 56) + 65536) & 131071) - 65536 - speedOf(v, 14) * t * step;
+        return fabs(lat) <= room && fabs(lon) <= room;
+    }
+    if (kind == SENT_VELOCITY) {
+        if (ms > 10000 || ME(me, 1, 13) != ME(old, 1, 13) || ME(me, 6, 8) != 1 || ME(me, 36, 36) != ME(old, 36, 36) ||
+            ME(me, 47, 49) != ME(old, 47, 49))
+            return 0;
+        if (!ME(me, 15, 24) || !ME(me, 26, 35) || !ME(me, 38, 46) || !ME(me, 50, 56) ||
+            !ME(old, 15, 24) || !ME(old, 26, 35) || !ME(old, 38, 46) || !ME(old, 50, 56))
+            return 0;           // no information
+        const int room = 4 + ms / 250;                                  // knots
+        const int up = ME(me, 37, 37) ? -(int) ME(me, 38, 46) : (int) ME(me, 38, 46);
+        const int old_up = ME(old, 37, 37) ? -(int) ME(old, 38, 46) : (int) ME(old, 38, 46);
+        return abs(speedOf(me, 14) - speedOf(old, 14)) <= room && abs(speedOf(me, 25) - speedOf(old, 25)) <= room &&
+            abs(up - old_up) <= 4 + ms / 500 && abs((int) ME(me, 50, 56) - (int) ME(old, 50, 56)) <= 2;
+    }
+    return ms <= 60000 && me == old;    // callsign, status: the same
+}
+
+// The last attempt at a DF17: bits that another signal hit are unknown rather than wrong, and the CRC
+// can tell what they were. Each bit gives a linear equation, solved by Gaussian elimination, so all
+// 2^FILL_BITS combinations are covered at once. As in GRAND-EDGE: F. Ercan et al., "GRAND-EDGE: A Universal,
+// Jamming-resilient Algorithm with Error-and-Erasure Decoding", 2023, https://arxiv.org/abs/2301.09778
+//
+// Taken as unknown: bits with power in both chips, the most in the emptier one first, then the least
+// certain ones. One more bit may be wrong, among the next FILL_FLIPS. Every unknown bit costs one bit
+// of error detection, so the address must be known, and the rest has to fit what that aircraft sent
+// just before. Returns the number of bits changed, 0 if there's no solution.
+#ifndef FILL_BITS
+#define FILL_BITS 14
+#endif
+#ifndef FILL_FLIPS
+#define FILL_FLIPS 8
+#endif
+#define FILL_HIT 24             // hit: the emptier chip is less than 9 dB below the average pulse
+#ifndef FILL_CONTROL
+#define FILL_CONTROL 0          // to test: another CRC than the right one finds only accidents
+#endif
+static struct { unsigned long tried, solved, found, kinds[SENT_KINDS]; } fill_stats;
+
+static int fillBits(int pos, uint8_t *msg, const uint8_t *udata, int nt, uint64_t now)
+{
+    enum { BITS = MODES_LONG_MSG_BITS, WANT = FILL_BITS + FILL_FLIPS };
+    if (msg[0] >> 3 != 17)
+        return 0;
+    ++fill_stats.tried;
+
+    const uint8_t *u = &udata[(pos % 6) * NU_STRIDE(nt) + pos / 6 + 16];
+    int hit = -FILL_HIT * BITS;
+    for (int b = 0; b < BITS; b++)
+        hit += MAX(u[2 * b], u[2 * b + 1]);
+    hit /= BITS;
+
+    // The first WANT in order. Not the DF
+    int key[WANT], bit[WANT], cost[WANT], n = 0;
+    for (int b = 5; b < BITS; b++) {
+        const int x = u[2 * b], y = u[2 * b + 1], low = MIN(x, y);
+        int c = abs(x - y);
+        if ((x > y) != ((msg[b >> 3] >> (7 - (b & 7))) & 1))
+            c >>= 2;
+        const int k = low > hit ? -low : c;
+        if (n == WANT && k >= key[n - 1])
+            continue;
+        int i = n < WANT ? n++ : n - 1;
+        for (; i && key[i - 1] > k; i--) {
+            key[i] = key[i - 1];
+            bit[i] = bit[i - 1];
+            cost[i] = cost[i - 1];
+        }
+        key[i] = k;
+        bit[i] = b;
+        cost[i] = c;
+    }
+
+    // Gaussian elimination: row[k] is a sum of syndromes with its highest bit at k, with[k] says of which bits
+    uint32_t row[24] = { 0 }, with[24] = { 0 };
+    uint32_t pivots = 0;
+#define REDUCE(s, w) do { \
+        for (uint32_t t_; (t_ = (s) & pivots) != 0; ) { \
+            const int k_ = 31 - __builtin_clz(t_); \
+            (s) ^= row[k_]; \
+            (w) ^= with[k_]; \
+        } \
+    } while (0)
+    for (int i = 0; i < FILL_BITS; i++) {
+        uint32_t s = modesBitSyndrome(bit[i], BITS), w = 1U << i;
+        REDUCE(s, w);
+        if (s) {
+            const int k = 31 - __builtin_clz(s);
+            row[k] = s;
+            with[k] = w;
+            pivots |= 1U << k;
+        }
+    }
+
+    // The solution with the least evidence against it; bits that were hit don't count
+    const uint32_t syndrome = modesChecksum(msg, BITS) ^ (FILL_CONTROL ? 0x5a3c96 : 0);
+    uint32_t best = 0;                          // the bits to change, as a mask of 'bit'
+    int best_cost = 0;
+    uint8_t filled[MODES_LONG_MSG_BYTES];
+    for (int x = FILL_BITS - 1; x < WANT; x++) {        // the first one: no flip
+        uint32_t s = syndrome, set = 0;
+        if (x >= FILL_BITS) {
+            s ^= modesBitSyndrome(bit[x], BITS);
+            set = 1U << x;
+        }
+        REDUCE(s, set);
+        if (s)
+            continue;
+        int c = x >= FILL_BITS ? 8 : 0;
+        uint32_t aa = ((uint32_t) msg[1] << 16) | ((uint32_t) msg[2] << 8) | msg[3];
+        for (uint32_t t = set; t; t &= t - 1) {
+            const int i = __builtin_ctz(t);
+            c += i >= FILL_BITS || key[i] >= 0 ? cost[i] : 0;
+            if (bit[i] >= 8 && bit[i] < 32)
+                aa ^= 1U << (31 - bit[i]);
+        }
+        if ((best && c >= best_cost) || !icaoFilterTest(aa))
+            continue;
+        ++fill_stats.solved;
+        uint8_t m[MODES_LONG_MSG_BYTES];
+        memcpy(m, msg, sizeof(m));
+        for (uint32_t t = set; t; t &= t - 1) {
+            const int b = bit[__builtin_ctz(t)];
+            m[b >> 3] ^= (uint8_t) (1 << (7 - (b & 7)));
+        }
+        if (!fitsAircraft(m, aa, now))
+            continue;
+        best = set;
+        best_cost = c;
+        memcpy(filled, m, sizeof(m));
+    }
+#undef REDUCE
+    if (!best)
+        return 0;
+    ++fill_stats.found;
+    ++fill_stats.kinds[sentKind(meOf(filled))];
+    if (FILL_CONTROL)
+        return 0;
+    memcpy(msg, filled, sizeof(filled));
+    return __builtin_popcount(best);
+}
 #endif
 
+
+// Mean power in the empty chips of a frame, in the worst 16 bits of it
+static float powerUnder(int pos, const uint8_t *msg, int bits, const uint8_t *udata, int nt)
+{
+    static float power[256];
+    if (!power[255])
+        for (int l = 0; l < 256; l++)
+            power[l] = (float) exp2(l / 8.0);
+    const uint8_t *u = &udata[(pos % 6) * NU_STRIDE(nt) + pos / 6 + 16];
+    float worst = 0;
+    for (int b = 0; b + 16 <= bits; b += 16, u += 32) {
+        const unsigned m = (unsigned) msg[b >> 3] << 8 | msg[(b >> 3) + 1];
+        float sum = 0;
+        for (int i = 0; i < 16; i++)
+            sum += power[u[2 * i + ((m >> (15 - i)) & 1)]];
+        worst = MAX(worst, sum);
+    }
+    return worst / 16;
+}
 
 // Score, decode and pass one frame on to the rest of dump1090.
 // Returns its length in bits if it was accepted, else 0; *energy gets its signal energy.
@@ -815,12 +1043,21 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
     const struct candidate *mag_c = c;      // the magnitude decoder's candidate
     struct candidate cc;                    // its coherent version, if that decodes
     uint8_t received[MODES_LONG_MSG_BYTES]; // .. before any repair
-    int repaired = 0;                       // bits flipped by repairWeakBits()
+    int repaired = 0;                       // bits changed by a repair
+    uint8_t coherent[MODES_LONG_MSG_BYTES]; // the coherent bits
+    // Milliseconds. The radios share the system's clock, but a file is read faster than that
+    const uint64_t now = Modes.sdr_type == SDR_IFILE ? (mag->sampleTimestamp + c->pos) / 12000 + 1 :
+        mag->sysTimestamp + c->pos / 12000;
 
     // Coherent second pass for frames the magnitude bits don't decode. Only worth
     // trying for candidates whose bits already look fairly clean (coherentGate());
     // the kernel itself stops early when the carrier isn't coherent (rho2 gate).
-    if (Modes.coherent && score < SR_ACCEPT_THRESHOLD && coherentGate(c)) {
+    int expensive = Modes.coherent && score < SR_ACCEPT_THRESHOLD && (retry || coherentGate(c));
+    if (expensive && Modes.subtract && !second_pass && !retry && later_n < LATER_MAX) {
+        later[later_n++] = *c;
+        return 0;
+    }
+    if (expensive) {
         static int registered;
         if (!registered) {
             registered = 1;
@@ -844,6 +1081,7 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
             Modes.stats_current.demod_coherent_coherent++;
             coh_stats.coherent++;
             coh_stats.q_coherent[qb]++;
+            memcpy(coherent, cc.msg, sizeof(coherent));
             int s2;
             PROF(PF_COHSCORE, s2 = scoreFrame(cc.msg));
             if (COHERENT_MIX && s2 < SR_ACCEPT_THRESHOLD) {
@@ -896,6 +1134,18 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
                 c = &cc;
             }
         }
+        // Then fill in what something else hit, in the same order
+        for (int k = rho2 >= COHERENT_RHO2 ? 0 : 1; Modes.subtract && Modes.decoder.nfix_crc && score < SR_ACCEPT_THRESHOLD && k < 2; k++) {
+            memcpy(received, k ? c->msg : coherent, sizeof(received));
+            if (k)
+                cc = *c;
+            else
+                memcpy(cc.msg, coherent, sizeof(coherent));
+            if ((repaired = fillBits(c->pos, cc.msg, st->udata, nt, now)) != 0 && (score = scoreFrame(cc.msg)) >= SR_ACCEPT_THRESHOLD) {
+                Modes.stats_current.demod_weak_bits++;
+                c = &cc;
+            }
+        }
         if (COHERENT_STATS)
             coh_stats.seconds += cohNow() - t0;
     }
@@ -939,6 +1189,8 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
     Modes.stats_current.demod_accepted[MIN(mm.correctedbits, MODES_MAX_BITERRORS)]++;
 
 #ifdef DEMOD_2400X_COHERENT
+    if (Modes.subtract && mm.msgtype == 17 && !mm.correctedbits)
+        sentAdd(mm.msg, mm.addr, now);
     if (Modes.decoder.deep_repair && mm.msgtype == 11 && !mm.correctedbits)
         iidAdd(mm.IID);
 
@@ -973,6 +1225,15 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
 
     // Timestamp at the end of bit 56, even for 112-bit frames (Beast / Radarcape convention)
     int tpos = fineTiming(c->pos, mm.msg, mm.msgbits, st->udata, nt);
+    if (Modes.subtract && removed_n < REMOVE_MAX) {
+        struct removed * const r = &removed[removed_n++];
+        r->pos = c->pos;
+        r->start = tpos + SUBTRACT_OFFSET;
+        r->bits = mm.msgbits;
+        r->cut = 0;
+        memcpy(r->msg, mm.msg, sizeof(r->msg));
+        r->under = powerUnder(tpos, mm.msg, mm.msgbits, st->udata, nt);
+    }
     mm.timestampMsg = mag->sampleTimestamp + tpos + UPSAMPLE_DELAY + (8 + 56) * 12;
     mm.sysTimestampMsg = mag->sysTimestamp + receiveclock_ms_elapsed(mag->sampleTimestamp, mm.timestampMsg);
 
@@ -1027,6 +1288,8 @@ static double searchFrames(const struct mag_buf *mag, struct staticdata_t *st, i
     int last = MIN(limit, mlen - 2);
     double energy_sum = 0;
     int p;
+    if (second_pass)
+        last = MIN(last, search_to);
 
     for (p = MAX(1, st->next_start); p <= last; p++) {
 
@@ -1043,6 +1306,13 @@ static double searchFrames(const struct mag_buf *mag, struct staticdata_t *st, i
 
         if (!isPeak(st->metric, p))
             continue;
+        if (second_pass) {
+            int k = 0;
+            while (k < removed_n && abs(removed[k].pos - p) > 30)
+                ++k;
+            if (k < removed_n)
+                continue;               // what is left of a frame that was subtracted
+        }
         if (p <= st->inside_end && preambleLevel(p, st->udata, nt) < st->inside_level + INSIDE_LEVEL)
             continue;
         Modes.stats_current.demod_preambles++;
@@ -1056,6 +1326,16 @@ static double searchFrames(const struct mag_buf *mag, struct staticdata_t *st, i
         recentAdd(&c);
 #endif
 
+        if (second_pass) {
+            // Does any change reach it?
+            const int to = c.pos + 12 * (8 + (dfIn(long_dfs, c.msg) ? MODES_LONG_MSG_BITS : MODES_SHORT_MSG_BITS));
+            while (span_at < spans_n && 5 * spans[span_at].to <= p)
+                ++span_at;
+            if (span_at == spans_n)
+                break;
+            if (5 * spans[span_at].from >= to)
+                continue;
+        }
         if (dfIn(long_dfs, c.msg)) {
             PROF(PF_SECOND, demodFrame(&c, st->udata, nt));
         } else {
@@ -1090,6 +1370,208 @@ static double searchFrames(const struct mag_buf *mag, struct staticdata_t *st, i
     return energy_sum;
 }
 
+
+// Subtract the frames decoded in this piece from a copy of it, and search again where that
+// changed something. The upsampled data and the metric are updated in place: the first search is done
+static int strongerFirst(const void *a, const void *b)
+{
+    const float x = ((const struct removed *) a)->level, y = ((const struct removed *) b)->level;
+    return x < y ? 1 : x > y ? -1 : 0;
+}
+
+static int spanOrder(const void *a, const void *b)
+{
+    return ((const struct span *) a)->from - ((const struct span *) b)->from;
+}
+
+// Sort and join spans that overlap; returns how many are left
+static int joinSpans(struct span *s, int n)
+{
+    int k = 0;
+    qsort(s, n, sizeof(*s), spanOrder);
+    for (int i = 1; i < n; ++i) {
+        if (s[i].from <= s[k].to)
+            s[k].to = MAX(s[k].to, s[i].to);
+        else
+            s[++k] = s[i];
+    }
+    return n ? k + 1 : 0;
+}
+
+#define METRIC_COLS 15                  // a metric needs this many more values of its phase
+
+// The samples changed: update the upsampled data and the metric that depend on them
+static void refresh(const int16_t *iq, int len, struct staticdata_t *st, int mlen, int nt, struct span s)
+{
+    static uint8_t up[6 * NU_STRIDE(NU_SAMP(DEMOD_BLOCK + 4096)) + 64], rows[6 * NU_STRIDE(6 * (NU_SAMP(DEMOD_BLOCK + 4096) / 6 + 300)) + 64],
+        metric[NU_SAMP(DEMOD_BLOCK + 4096) + 64];
+    // Whole groups of 6 samples, which are 30 values, 5 of each phase
+    const int from = MAX(0, s.from - 7) / 6 * 6;
+    // .. and the size for which upsample12 has the least left over after its blocks of 48
+    int count = s.to + 14 - from;
+    count = MIN(len - from, (count - 8 + 47) / 48 * 48 + 8);
+    if (count < 14)
+        return;
+    const int stride = NU_STRIDE(nt), n = starch_upsample12(iq + 2 * from, count, up), cols = n / 6, at = from * 5 / 6;
+    for (int j = 0; j < 6; ++j)
+        memcpy(st->udata + j * stride + at, up + j * NU_STRIDE(n), cols);
+
+    const int first = MAX(0, at - METRIC_COLS), want = MIN(at + cols, mlen / 6) - first;
+    if (want <= 0)
+        return;
+    const int mt = 6 * (want + METRIC_COLS + 2 * LONG_FRAME), mstride = NU_STRIDE(mt);
+    for (int j = 0; j < 6; ++j)
+        memcpy(rows + j * mstride, st->udata + j * stride + first, want + METRIC_COLS);
+    starch_locate_preamble(rows, mt, preamble_thres, metric);
+    memcpy(st->metric + 6 * first, metric, 6 * want);
+}
+
+static void subtractAndSearch(struct mag_buf *mag, struct staticdata_t *st, int mlen, int nt)
+{
+    static int16_t iq[2 * (DEMOD_BLOCK + 4096)];
+    const int len = (int) mag->validLength, limit = 5 * (int) (mag->validLength - mag->overlap);
+    int n = removed_n;
+    struct span changed[REMOVE_MAX], search[REMOVE_MAX];
+    int changes = 0, searches = 0;
+
+    sub_stats.total += limit;
+    struct staticdata_t st2 = *st;
+    st2.amag = NULL;
+    if (later_n) {
+        // First the postponed candidates that no frame overlaps
+        const int m = removed_n;
+        int kept = 0;
+        retry = 1;
+        for (int k = 0; k < later_n; ++k) {
+            const int from = later[k].pos, to = from + 12 * (8 + (dfIn(long_dfs, later[k].msg) ? 112 : 56));
+            int i = 0;
+            while (i < m && !(removed[i].under > floors[sdrCurrentIndex()] * SUBTRACT_UNDER && removed[i].pos < to && removed[i].pos + 12 * (8 + removed[i].bits) > from))
+                ++i;
+            double energy;
+            if (i < m)
+                later[kept++] = later[k];
+            else
+                emitFrame(mag, &later[k], (const int16_t *) mag->data, &st2, nt, &energy);
+        }
+        retry = 0;
+        later_n = 0;
+        n = removed_n;
+    }
+    // Quiet level: tracks the 10% point
+    float * const floor = &floors[sdrCurrentIndex()];
+    for (int k = 0; k < n; ++k)
+        *floor = *floor ? *floor * (removed[k].under < *floor ? 0.982f : 1.002f) : removed[k].under;
+    if (n) {
+        struct removed list[REMOVE_MAX];
+        int m = 0;
+        // Copy what is changed and what frames that overlap it need
+        enum { PART = 256 };
+        uint8_t copied[(DEMOD_BLOCK + 4096) / PART + 1] = { 0 };
+        for (int k = 0; k < n; ++k) {
+            if (removed[k].under <= *floor * SUBTRACT_UNDER)
+                continue;
+            list[m++] = removed[k];
+            const int reach = 12 * (8 + MODES_LONG_MSG_BITS) / 5 + 48;
+            const int to = MIN(len - 1, removed[k].start / 5 + removed[k].bits * 12 / 5 + reach);
+            for (int i = MAX(0, removed[k].start / 5 - 24 - reach) / PART; i <= to / PART; ++i) {
+                if (!copied[i])
+                    memcpy(iq + 2 * PART * i, (const int16_t *) mag->data + 2 * PART * i, 4 * MIN(PART, len - PART * i));
+                copied[i] = 1;
+            }
+        }
+        for (int k = 0; k < m; ++k) {
+            // The start of one from the previous piece is before this one
+            struct removed * const r = &list[k];
+            while (r->start < 5 * 14 && r->bits > 8) {
+                memmove(r->msg, r->msg + 1, sizeof(r->msg) - 1);
+                r->bits -= 8;
+                r->start += 8 * 12;
+                r->cut = 1;
+            }
+            float p = 0;
+            const int from = MAX(0, r->start / 5), to = MIN(len, r->start / 5 + r->bits * 12 / 5);
+            for (int i = from; i < to; i += 4)
+                p += (float) (iq[2 * i] * iq[2 * i] + iq[2 * i + 1] * iq[2 * i + 1]);
+            r->level = p / r->bits;
+        }
+        qsort(list, m, sizeof(list[0]), strongerFirst);
+        for (int k = 0; k < m; ++k) {
+            const struct removed * const r = &list[k];
+            float left;
+            int ok;
+            PROF(PF_REMOVE, ok = starch_subtract_frame(iq, iq, len, r->start, r->msg, r->bits, !r->cut, &left));
+            if (!ok) {
+                ++sub_stats.failed;
+                continue;
+            }
+            ++sub_stats.removed;
+            changed[changes].from = r->start / 5 - 24;
+            changed[changes++].to = r->start / 5 + r->bits * 12 / 5 + 6;
+        }
+        changes = joinSpans(changed, changes);
+        for (int k = 0; k < changes; ++k) {
+            PROF(PF_REFRESH, refresh(iq, len, st, mlen, nt, changed[k]));
+            sub_stats.samples += changed[k].to - changed[k].from;
+            // Every frame that has a part in it
+            search[searches].from = MAX(1, 5 * changed[k].from - 12 * (8 + MODES_LONG_MSG_BITS));
+            search[searches++].to = MIN(limit, 5 * changed[k].to);
+        }
+        sub_stats.spans += changes;
+        searches = joinSpans(search, searches);
+
+        struct mag_buf piece = *mag;
+        piece.data = (void *) iq;
+        struct recent saved[RECENT_N];
+        const unsigned saved_n = recent_n;
+        memcpy(saved, recent, sizeof(saved));
+        second_pass = 1;
+        spans = changed;
+        spans_n = changes;
+        span_at = 0;
+        const unsigned dat = data_thres;
+        const int gc = gate_crc, gp = gate_parity;
+        data_thres += SUBTRACT_DATA_THRES;
+        gate_crc += SUBTRACT_GATE;
+        gate_parity += SUBTRACT_GATE;
+        for (int k = 0; k < searches; ++k) {
+            sub_stats.searched += search[k].to - search[k].from;
+            recent_n = 0;
+            st2.next_start = search[k].from;
+            st2.inside_end = 0;
+            search_to = search[k].to;
+            PROF(PF_AGAIN, searchFrames(&piece, &st2, mlen, nt));
+        }
+        second_pass = 0;
+        data_thres = dat;
+        gate_crc = gc;
+        gate_parity = gp;
+        memcpy(recent, saved, sizeof(saved));
+        recent_n = saved_n;
+        sub_stats.found += removed_n - n;
+    }
+
+    // Keep those that run into the next piece
+    int keep = 0;
+    for (int k = 0; k < removed_n; ++k) {
+        if (removed[k].pos + (removed[k].bits + 8) * 12 > limit) {
+            removed[keep] = removed[k];
+            removed[keep].pos -= limit;
+            removed[keep++].start -= limit;
+        }
+    }
+    removed_n = keep;
+}
+
+static void subtractReport(void)
+{
+    if (sub_stats.total)
+        fprintf(stderr, "subtract: %lu removed, %lu failed, %lu found, %.1f%% of the samples changed, %.1f%% searched\n", sub_stats.removed,
+                sub_stats.failed, sub_stats.found, 500.0 * sub_stats.samples / sub_stats.total, 100.0 * sub_stats.searched / sub_stats.total);
+    fprintf(stderr, "fill: %lu tried, %lu solved, %lu found:", fill_stats.tried, fill_stats.solved, fill_stats.found);
+    for (int k = 0; k < SENT_KINDS; k++)
+        fprintf(stderr, " %lu", fill_stats.kinds[k]);
+    fprintf(stderr, "\n");
+}
 
 // Demodulate 2400
 //#define CHECK_USAMP
@@ -1152,6 +1634,9 @@ static void demodulateBlock(struct mag_buf *mag, struct staticdata_t *st, uint16
    double signal_energy;
    PROF(PF_SEARCH, signal_energy = searchFrames(mag, st, mlen, ulen));
 
+   if (Modes.subtract)
+       PROF(PF_SUBTRACT, subtractAndSearch(mag, st, mlen, ulen));
+
    // Adaptive gain: the rest of the new samples; a frame running into the overlap
    // carries on into the next buffer, as demod_2400.c
    if (st->amag) {
@@ -1190,6 +1675,11 @@ void demodulate2400x(struct mag_buf *mag)
 #ifdef DEMOD_2400X_COHERENT
    static unsigned recent_counts[SDR_MAX_RADIOS];
    recent = recent_all[sdrCurrentIndex()];
+   removed = removed_all[sdrCurrentIndex()];
+   removed_n = mag->flags & MAGBUF_DISCONTINUOUS ? 0 : removed_counts[sdrCurrentIndex()];
+   static int report;
+   if (Modes.subtract && !report++)
+       atexit(subtractReport);
    recent_n = recent_counts[sdrCurrentIndex()];
    gate_crc = Modes.decoder.gate_crc ? Modes.decoder.gate_crc : COHERENT_GATE_SCORE;
    gate_parity = Modes.decoder.gate_parity ? Modes.decoder.gate_parity : COHERENT_GATE_SCORE;
@@ -1218,6 +1708,7 @@ void demodulate2400x(struct mag_buf *mag)
    }
 #ifdef DEMOD_2400X_COHERENT
    recent_counts[sdrCurrentIndex()] = recent_n;
+   removed_counts[sdrCurrentIndex()] = removed_n;
 #endif
 }
 

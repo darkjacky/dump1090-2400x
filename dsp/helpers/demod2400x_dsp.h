@@ -46,4 +46,9 @@
 // 'thres' argument to 0; the peak search can't tell the difference as long as thres <= its
 // own threshold.
 
+// timing_corr(): 2^(15 + k / 16)
+static const uint16_t __attribute__((unused)) timing_mag[16] = {
+    32768, 34219, 35734, 37316, 38968, 40693, 42495, 44376, 46341, 48393, 50535, 52773, 55109, 57549, 60097, 62757
+};
+
 #endif

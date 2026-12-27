@@ -564,6 +564,235 @@ starch_locate_preamble_regentry starch_locate_preamble_registry[] = {
     { 0, NULL, NULL, NULL, NULL }
 };
 
+/* dispatcher / registry for subtract_frame */
+
+starch_subtract_frame_regentry * starch_subtract_frame_select() {
+    for (starch_subtract_frame_regentry *entry = starch_subtract_frame_registry;
+         entry->name;
+         ++entry)
+    {
+        if (entry->flavor_supported && !(entry->flavor_supported()))
+            continue;
+        return entry;
+    }
+    return NULL;
+}
+
+static int starch_subtract_frame_dispatch ( const int16_t * arg0, int16_t * arg1, int arg2, int arg3, const uint8_t * arg4, int arg5, int arg6, float * arg7 ) {
+    starch_subtract_frame_regentry *entry = starch_subtract_frame_select();
+    if (!entry)
+        abort();
+
+    starch_subtract_frame = entry->callable;
+    return starch_subtract_frame ( arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7 );
+}
+
+starch_subtract_frame_ptr starch_subtract_frame = starch_subtract_frame_dispatch;
+
+void starch_subtract_frame_set_wisdom (const char * const * received_wisdom)
+{
+    /* re-rank the registry based on received wisdom */
+    starch_subtract_frame_regentry *entry;
+    for (entry = starch_subtract_frame_registry; entry->name; ++entry) {
+        const char * const *search;
+        for (search = received_wisdom; *search; ++search) {
+            if (!strcmp(*search, entry->name)) {
+                break;
+            }
+        }
+        if (*search) {
+            /* matches an entry in the wisdom list, order by position in the list */
+            entry->rank = search - received_wisdom;
+        } else {
+            /* no match, rank after all possible matches, retaining existing order */
+            entry->rank = (search - received_wisdom) + (entry - starch_subtract_frame_registry);
+        }
+    }
+
+    /* re-sort based on the new ranking */
+    qsort(starch_subtract_frame_registry, entry - starch_subtract_frame_registry, sizeof(starch_subtract_frame_regentry), starch_regentry_rank_compare);
+
+    /* reset the implementation pointer so the next call will re-select */
+    starch_subtract_frame = starch_subtract_frame_dispatch;
+}
+
+starch_subtract_frame_regentry starch_subtract_frame_registry[] = {
+  
+#ifdef STARCH_MIX_AARCH64
+    { 0, "generic_armv8_neon_simd", "armv8_neon_simd", starch_subtract_frame_generic_armv8_neon_simd, cpu_supports_armv8_simd },
+    { 1, "generic_generic", "generic", starch_subtract_frame_generic_generic, NULL },
+#endif /* STARCH_MIX_AARCH64 */
+  
+#ifdef STARCH_MIX_ARM
+    { 0, "generic_armv7a_neon_vfpv4", "armv7a_neon_vfpv4", starch_subtract_frame_generic_armv7a_neon_vfpv4, cpu_supports_armv7_neon_vfpv4 },
+    { 1, "generic_generic", "generic", starch_subtract_frame_generic_generic, NULL },
+#endif /* STARCH_MIX_ARM */
+  
+#ifdef STARCH_MIX_GENERIC
+    { 0, "generic_generic", "generic", starch_subtract_frame_generic_generic, NULL },
+#endif /* STARCH_MIX_GENERIC */
+  
+#ifdef STARCH_MIX_X86
+    { 0, "generic_x86_avx2", "x86_avx2", starch_subtract_frame_generic_x86_avx2, cpu_supports_avx2 },
+    { 1, "generic_generic", "generic", starch_subtract_frame_generic_generic, NULL },
+#endif /* STARCH_MIX_X86 */
+    { 0, NULL, NULL, NULL, NULL }
+};
+
+/* dispatcher / registry for timing_corr */
+
+starch_timing_corr_regentry * starch_timing_corr_select() {
+    for (starch_timing_corr_regentry *entry = starch_timing_corr_registry;
+         entry->name;
+         ++entry)
+    {
+        if (entry->flavor_supported && !(entry->flavor_supported()))
+            continue;
+        return entry;
+    }
+    return NULL;
+}
+
+static int32_t starch_timing_corr_dispatch ( const uint8_t * arg0, const uint8_t * arg1, int arg2 ) {
+    starch_timing_corr_regentry *entry = starch_timing_corr_select();
+    if (!entry)
+        abort();
+
+    starch_timing_corr = entry->callable;
+    return starch_timing_corr ( arg0, arg1, arg2 );
+}
+
+starch_timing_corr_ptr starch_timing_corr = starch_timing_corr_dispatch;
+
+void starch_timing_corr_set_wisdom (const char * const * received_wisdom)
+{
+    /* re-rank the registry based on received wisdom */
+    starch_timing_corr_regentry *entry;
+    for (entry = starch_timing_corr_registry; entry->name; ++entry) {
+        const char * const *search;
+        for (search = received_wisdom; *search; ++search) {
+            if (!strcmp(*search, entry->name)) {
+                break;
+            }
+        }
+        if (*search) {
+            /* matches an entry in the wisdom list, order by position in the list */
+            entry->rank = search - received_wisdom;
+        } else {
+            /* no match, rank after all possible matches, retaining existing order */
+            entry->rank = (search - received_wisdom) + (entry - starch_timing_corr_registry);
+        }
+    }
+
+    /* re-sort based on the new ranking */
+    qsort(starch_timing_corr_registry, entry - starch_timing_corr_registry, sizeof(starch_timing_corr_regentry), starch_regentry_rank_compare);
+
+    /* reset the implementation pointer so the next call will re-select */
+    starch_timing_corr = starch_timing_corr_dispatch;
+}
+
+starch_timing_corr_regentry starch_timing_corr_registry[] = {
+  
+#ifdef STARCH_MIX_AARCH64
+    { 0, "neon_armv8_neon_simd", "armv8_neon_simd", starch_timing_corr_neon_armv8_neon_simd, cpu_supports_armv8_simd },
+    { 1, "generic_armv8_neon_simd", "armv8_neon_simd", starch_timing_corr_generic_armv8_neon_simd, cpu_supports_armv8_simd },
+    { 2, "generic_generic", "generic", starch_timing_corr_generic_generic, NULL },
+#endif /* STARCH_MIX_AARCH64 */
+  
+#ifdef STARCH_MIX_ARM
+    { 0, "neon_armv7a_neon_vfpv4", "armv7a_neon_vfpv4", starch_timing_corr_neon_armv7a_neon_vfpv4, cpu_supports_armv7_neon_vfpv4 },
+    { 1, "generic_armv7a_neon_vfpv4", "armv7a_neon_vfpv4", starch_timing_corr_generic_armv7a_neon_vfpv4, cpu_supports_armv7_neon_vfpv4 },
+    { 2, "generic_generic", "generic", starch_timing_corr_generic_generic, NULL },
+#endif /* STARCH_MIX_ARM */
+  
+#ifdef STARCH_MIX_GENERIC
+    { 0, "generic_generic", "generic", starch_timing_corr_generic_generic, NULL },
+#endif /* STARCH_MIX_GENERIC */
+  
+#ifdef STARCH_MIX_X86
+    { 0, "generic_x86_avx2", "x86_avx2", starch_timing_corr_generic_x86_avx2, cpu_supports_avx2 },
+    { 1, "generic_generic", "generic", starch_timing_corr_generic_generic, NULL },
+#endif /* STARCH_MIX_X86 */
+    { 0, NULL, NULL, NULL, NULL }
+};
+
+/* dispatcher / registry for weakest_bits */
+
+starch_weakest_bits_regentry * starch_weakest_bits_select() {
+    for (starch_weakest_bits_regentry *entry = starch_weakest_bits_registry;
+         entry->name;
+         ++entry)
+    {
+        if (entry->flavor_supported && !(entry->flavor_supported()))
+            continue;
+        return entry;
+    }
+    return NULL;
+}
+
+static void starch_weakest_bits_dispatch ( const uint8_t * arg0, const uint8_t * arg1, int arg2, int arg3, int * arg4, int * arg5 ) {
+    starch_weakest_bits_regentry *entry = starch_weakest_bits_select();
+    if (!entry)
+        abort();
+
+    starch_weakest_bits = entry->callable;
+    starch_weakest_bits ( arg0, arg1, arg2, arg3, arg4, arg5 );
+}
+
+starch_weakest_bits_ptr starch_weakest_bits = starch_weakest_bits_dispatch;
+
+void starch_weakest_bits_set_wisdom (const char * const * received_wisdom)
+{
+    /* re-rank the registry based on received wisdom */
+    starch_weakest_bits_regentry *entry;
+    for (entry = starch_weakest_bits_registry; entry->name; ++entry) {
+        const char * const *search;
+        for (search = received_wisdom; *search; ++search) {
+            if (!strcmp(*search, entry->name)) {
+                break;
+            }
+        }
+        if (*search) {
+            /* matches an entry in the wisdom list, order by position in the list */
+            entry->rank = search - received_wisdom;
+        } else {
+            /* no match, rank after all possible matches, retaining existing order */
+            entry->rank = (search - received_wisdom) + (entry - starch_weakest_bits_registry);
+        }
+    }
+
+    /* re-sort based on the new ranking */
+    qsort(starch_weakest_bits_registry, entry - starch_weakest_bits_registry, sizeof(starch_weakest_bits_regentry), starch_regentry_rank_compare);
+
+    /* reset the implementation pointer so the next call will re-select */
+    starch_weakest_bits = starch_weakest_bits_dispatch;
+}
+
+starch_weakest_bits_regentry starch_weakest_bits_registry[] = {
+  
+#ifdef STARCH_MIX_AARCH64
+    { 0, "neon_armv8_neon_simd", "armv8_neon_simd", starch_weakest_bits_neon_armv8_neon_simd, cpu_supports_armv8_simd },
+    { 1, "generic_armv8_neon_simd", "armv8_neon_simd", starch_weakest_bits_generic_armv8_neon_simd, cpu_supports_armv8_simd },
+    { 2, "generic_generic", "generic", starch_weakest_bits_generic_generic, NULL },
+#endif /* STARCH_MIX_AARCH64 */
+  
+#ifdef STARCH_MIX_ARM
+    { 0, "neon_armv7a_neon_vfpv4", "armv7a_neon_vfpv4", starch_weakest_bits_neon_armv7a_neon_vfpv4, cpu_supports_armv7_neon_vfpv4 },
+    { 1, "generic_armv7a_neon_vfpv4", "armv7a_neon_vfpv4", starch_weakest_bits_generic_armv7a_neon_vfpv4, cpu_supports_armv7_neon_vfpv4 },
+    { 2, "generic_generic", "generic", starch_weakest_bits_generic_generic, NULL },
+#endif /* STARCH_MIX_ARM */
+  
+#ifdef STARCH_MIX_GENERIC
+    { 0, "generic_generic", "generic", starch_weakest_bits_generic_generic, NULL },
+#endif /* STARCH_MIX_GENERIC */
+  
+#ifdef STARCH_MIX_X86
+    { 0, "generic_x86_avx2", "x86_avx2", starch_weakest_bits_generic_x86_avx2, cpu_supports_avx2 },
+    { 1, "generic_generic", "generic", starch_weakest_bits_generic_generic, NULL },
+#endif /* STARCH_MIX_X86 */
+    { 0, NULL, NULL, NULL, NULL }
+};
+
 /* dispatcher / registry for magnitude_power_uc8 */
 
 starch_magnitude_power_uc8_regentry * starch_magnitude_power_uc8_select() {
@@ -1133,6 +1362,18 @@ int starch_read_wisdom (const char * path)
     for (starch_locate_preamble_regentry *entry = starch_locate_preamble_registry; entry->name; ++entry) {
         entry->rank = 0;
     }
+    int rank_subtract_frame = 0;
+    for (starch_subtract_frame_regentry *entry = starch_subtract_frame_registry; entry->name; ++entry) {
+        entry->rank = 0;
+    }
+    int rank_timing_corr = 0;
+    for (starch_timing_corr_regentry *entry = starch_timing_corr_registry; entry->name; ++entry) {
+        entry->rank = 0;
+    }
+    int rank_weakest_bits = 0;
+    for (starch_weakest_bits_regentry *entry = starch_weakest_bits_registry; entry->name; ++entry) {
+        entry->rank = 0;
+    }
     int rank_magnitude_power_uc8 = 0;
     for (starch_magnitude_power_uc8_regentry *entry = starch_magnitude_power_uc8_registry; entry->name; ++entry) {
         entry->rank = 0;
@@ -1248,6 +1489,33 @@ int starch_read_wisdom (const char * path)
             for (starch_locate_preamble_regentry *entry = starch_locate_preamble_registry; entry->name; ++entry) {
                 if (!strcmp(impl, entry->name)) {
                     entry->rank = ++rank_locate_preamble;
+                    break;
+                }
+            }
+            continue;
+        }
+        if (!strcmp(name, "subtract_frame")) {
+            for (starch_subtract_frame_regentry *entry = starch_subtract_frame_registry; entry->name; ++entry) {
+                if (!strcmp(impl, entry->name)) {
+                    entry->rank = ++rank_subtract_frame;
+                    break;
+                }
+            }
+            continue;
+        }
+        if (!strcmp(name, "timing_corr")) {
+            for (starch_timing_corr_regentry *entry = starch_timing_corr_registry; entry->name; ++entry) {
+                if (!strcmp(impl, entry->name)) {
+                    entry->rank = ++rank_timing_corr;
+                    break;
+                }
+            }
+            continue;
+        }
+        if (!strcmp(name, "weakest_bits")) {
+            for (starch_weakest_bits_regentry *entry = starch_weakest_bits_registry; entry->name; ++entry) {
+                if (!strcmp(impl, entry->name)) {
+                    entry->rank = ++rank_weakest_bits;
                     break;
                 }
             }
@@ -1393,6 +1661,39 @@ int starch_read_wisdom (const char * path)
 
         /* reset the implementation pointer so the next call will re-select */
         starch_locate_preamble = starch_locate_preamble_dispatch;
+    }
+    {
+        starch_subtract_frame_regentry *entry;
+        for (entry = starch_subtract_frame_registry; entry->name; ++entry) {
+            if (!entry->rank)
+                entry->rank = ++rank_subtract_frame;
+        }
+        qsort(starch_subtract_frame_registry, entry - starch_subtract_frame_registry, sizeof(starch_subtract_frame_regentry), starch_regentry_rank_compare);
+
+        /* reset the implementation pointer so the next call will re-select */
+        starch_subtract_frame = starch_subtract_frame_dispatch;
+    }
+    {
+        starch_timing_corr_regentry *entry;
+        for (entry = starch_timing_corr_registry; entry->name; ++entry) {
+            if (!entry->rank)
+                entry->rank = ++rank_timing_corr;
+        }
+        qsort(starch_timing_corr_registry, entry - starch_timing_corr_registry, sizeof(starch_timing_corr_regentry), starch_regentry_rank_compare);
+
+        /* reset the implementation pointer so the next call will re-select */
+        starch_timing_corr = starch_timing_corr_dispatch;
+    }
+    {
+        starch_weakest_bits_regentry *entry;
+        for (entry = starch_weakest_bits_registry; entry->name; ++entry) {
+            if (!entry->rank)
+                entry->rank = ++rank_weakest_bits;
+        }
+        qsort(starch_weakest_bits_registry, entry - starch_weakest_bits_registry, sizeof(starch_weakest_bits_regentry), starch_regentry_rank_compare);
+
+        /* reset the implementation pointer so the next call will re-select */
+        starch_weakest_bits = starch_weakest_bits_dispatch;
     }
     {
         starch_magnitude_power_uc8_regentry *entry;

@@ -364,6 +364,8 @@ struct _Modes {                             // Internal state
     int   mode_ac;                   // Enable decoding of SSR Modes A & C
     int   demod_2400x;               // DEMOD_2400X build: use the DEMOD_2400X demodulator (else the stock one)
     int   coherent;                  // DEMOD_2400X_COHERENT build: run the coherent second pass
+    int   subtract;                  // experiment: search again with the decoded messages removed
+    int   airspy_file;               // experiment: decode --ifile like an Airspy
     int   weak_bits;                 // .. and with --fix, repair the weakest bits of frames that still fail
     // Does an address/parity message agree with what the aircraft sent before? 1: yes, 0: no, -1: can't tell
     int (*plausible_hook)(const uint8_t *msg, uint32_t addr);

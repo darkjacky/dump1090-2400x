@@ -99,7 +99,8 @@ NET_BEAST_OUTPUT_PORTS=30005
 # Accuracy of location written to JSON output
 JSON_LOCATION_ACCURACY=1
 
-# Additional options can be added here:
+# Additional options can be added here. For example, --subtract finds more messages
+# where many overlap, and uses more CPU.
 EXTRA_OPTIONS=""
 
 # If OVERRIDE_OPTIONS is set, only those options are used; all other options

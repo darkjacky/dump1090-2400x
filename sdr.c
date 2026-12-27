@@ -452,6 +452,8 @@ bool sdrOpen()
         r->buffers = Modes.demod_2400x ? MODES_MAG_BUFFERS_2400X : MODES_MAG_BUFFERS;
         unsigned samples = MODES_MAG_BUF_SAMPLES;
 #ifdef ENABLE_AIRSPY
+        if (r->handler->sdr_type == SDR_IFILE && Modes.airspy_file)
+            airspyDecoder(&r->decoder);
         if (r->handler->sdr_type == SDR_AIRSPY) {
             if (!Modes.demod_2400x) {
                 fprintf(stderr, "airspy: this needs the DEMOD_2400X demodulator, so it can't be used with --no-demod2400x\n");
@@ -729,7 +731,7 @@ bool sdrCountMessage(struct modesMessage *mm)
         mm->timestampMsg = 0;       // from a clock that the other timestamps don't use
 
 #ifdef ENABLE_AIRSPY
-    if (!airspyCheckMessage(mm, r->handler->sdr_type == SDR_AIRSPY))
+    if (!airspyCheckMessage(mm, r->handler->sdr_type == SDR_AIRSPY || Modes.airspy_file))
         return false;
 #endif
 

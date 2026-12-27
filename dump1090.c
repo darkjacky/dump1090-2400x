@@ -343,6 +343,9 @@ static void showHelp(void)
 #endif
 #ifdef DEMOD_2400X_COHERENT
 "--no-coherent            Disable the DEMOD_2400X coherent second pass\n"
+"--subtract               Search again with the decoded messages removed from the signal: more\n"
+"                           messages in busy air, for more CPU (see README-subtract.md)\n"
+"--airspy-file            For testing: with --ifile, decode like an Airspy\n"
 "--no-weak-bits           Don't repair the weakest bits of messages from known aircraft (DEMOD_2400X, with --fix)\n"
 #endif
 "--lat <latitude>         Reference/receiver latitude for surface positions\n"
@@ -672,6 +675,10 @@ int main(int argc, char **argv) {
 #ifdef DEMOD_2400X_COHERENT
         } else if (!strcmp(argv[j],"--no-coherent")) {
             Modes.coherent = 0;
+        } else if (!strcmp(argv[j], "--subtract")) {
+            Modes.subtract = 1;
+        } else if (!strcmp(argv[j], "--airspy-file")) {
+            Modes.airspy_file = 1;
         } else if (!strcmp(argv[j],"--no-weak-bits")) {
             Modes.weak_bits = 0;
         } else if (!strcmp(argv[j],"--no-dedup")) {

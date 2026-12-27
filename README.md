@@ -46,6 +46,13 @@ and airspy_adsb.
 **[README-multi.md](README-multi.md)** explains how to install and compile it, all settings, gain, ppm
 and MLAT.
 
+## More messages in busy air (this fork)
+
+`--subtract` removes each decoded message from the signal and searches again for messages that were under it, and
+fills in ADS-B messages that were partly hit. That gives about 10 to 17% more messages where the air is busy. It is
+off by default, because it uses 10 to 14% of a Raspberry Pi 4 core more.
+**[README-subtract.md](README-subtract.md)** has the results, and credits the papers the ideas come from.
+
 ## Packages
 
 The [latest release](https://github.com/darkjacky/dump1090-airspy-demod2400x/releases/latest) has packages for Debian
