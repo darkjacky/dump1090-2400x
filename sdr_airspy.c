@@ -72,11 +72,16 @@ static struct {
 static struct airspy_device *device;
 
 #define MAX_GAIN 21
+#define DEFAULT_GAIN 13
+#define DEFAULT_RANGE 28                // dB
 
 static struct {
     uint64_t serial;
-    int gain;                           // -1: auto
-    int gain_min, gain_max;             // for auto
+    int gain;                           // fixed, or the first one if it's automatic
+    bool adaptive_range;                // automatic gain: look at the noise ..
+    bool adaptive_burst;                // .. and at loud messages. Neither: fixed gain
+    int range;                          // the wanted dynamic range (noise below full scale), dB
+    int gain_min, gain_max;             // for automatic gain
     int fix;
     int effort;
     int rate;
@@ -97,13 +102,15 @@ static uint64_t monotonicMs(void)
 
 void airspyInitConfig()
 {
-    opt.gain = -1;
+    opt.gain = DEFAULT_GAIN;
+    opt.adaptive_range = opt.adaptive_burst = true;
+    opt.range = DEFAULT_RANGE;
     opt.gain_min = 0;
     opt.gain_max = MAX_GAIN;
     opt.fix = 2;
     opt.effort = 60;
     opt.rate = 12;
-    gain = 13;
+    gain = DEFAULT_GAIN;
 }
 
 void airspyShowHelp()
@@ -112,6 +119,9 @@ void airspyShowHelp()
     printf("\n");
     printf("--airspy-serial <hex>    select device by serial number\n");
     printf("--airspy-gain <0..21>    set gain, or auto (default: auto); --gain and --adaptive-... are for other SDRs\n");
+    printf("--airspy-adaptive <mode> automatic gain that starts at a preceding --airspy-gain: range (keep the noise low\n");
+    printf("                         enough), burst (reduce it for loud messages), both, or none\n");
+    printf("--airspy-range-target <dB>  how far the noise has to be below full scale (default: %d)\n", DEFAULT_RANGE);
     printf("--airspy-gain-range <min>:<max>  limits for automatic gain (default: 0:21)\n");
     printf("--airspy-fix <0|1|2>     correct no errors, single bits, or as many as is safe (default: 2)\n");
     printf("--airspy-effort <1..60>  how weak messages it tries to decode; lower uses less CPU (default: 60)\n");
@@ -154,9 +164,22 @@ bool airspyHandleOption(int argc, char **argv, int *jptr)
             return false;
         }
     } else if (!strcmp(name, "--airspy-gain")) {
-        if (!strcasecmp(arg, "auto"))
-            opt.gain = -1;
+        const bool automatic = !strcasecmp(arg, "auto");
+        if (automatic)
+            opt.gain = DEFAULT_GAIN;
         else if (!parseNumber(name, arg, 0, MAX_GAIN, &opt.gain))
+            return false;
+        opt.adaptive_range = opt.adaptive_burst = automatic;
+    } else if (!strcmp(name, "--airspy-adaptive")) {
+        const bool both = !strcasecmp(arg, "both");
+        opt.adaptive_range = both || !strcasecmp(arg, "range");
+        opt.adaptive_burst = both || !strcasecmp(arg, "burst");
+        if (!opt.adaptive_range && !opt.adaptive_burst && strcasecmp(arg, "none")) {
+            fprintf(stderr, "%s takes range, burst, both or none, not '%s'. ", name, arg);
+            return false;
+        }
+    } else if (!strcmp(name, "--airspy-range-target")) {
+        if (!parseNumber(name, arg, 10, 80, &opt.range))
             return false;
     } else if (!strcmp(name, "--airspy-gain-range")) {
         if (sscanf(arg, "%d:%d", &opt.gain_min, &opt.gain_max) != 2 || opt.gain_min < 0 ||
@@ -362,8 +385,9 @@ static double noisePower(const int16_t *iq, unsigned n)
     return count ? MAX(p[count * 3 / 10] / BLOCK / 2048 / 2048, 1e-8) : 1e-6;
 }
 
-// The highest gain at which few messages come near full scale, and where noise alone
-// doesn't use up the range
+// The highest gain at which few messages come near full scale (adaptive_burst), and where noise
+// alone doesn't use up the range (adaptive_range). Without the latter nothing says what is too
+// high if there are no loud messages, so then the gain doesn't go above the one it started with
 static void autoGain(void)
 {
     static uint64_t next, no_increase_until;
@@ -377,12 +401,18 @@ static void autoGain(void)
 
     const double noise_db = 10 * log10(buffer_noise);
     const unsigned n = agc.messages;
+    const bool loud = opt.adaptive_burst && n >= 50 && agc.loud * 50 > n;
+    const bool noisy = opt.adaptive_range && noise_db > -opt.range;
+    // With few messages, a low noise level has to show that there is room
+    const bool not_loud = !opt.adaptive_burst || (n >= 50 ? agc.near_loud * 100 < n : !opt.adaptive_range || noise_db < -opt.range - 17);
+    const bool not_noisy = !opt.adaptive_range || noise_db < -opt.range - 5;
+    const int max = opt.adaptive_range ? opt.gain_max : MIN(opt.gain, opt.gain_max);
     int change = 0;
-    if ((n >= 50 && agc.loud * 50 > n) || noise_db > -28)
+    if (loud || noisy)
         change = -1;
-    else if (noise_db < -33 && now >= no_increase_until && (n >= 50 ? agc.near_loud * 100 < n : noise_db < -45))
+    else if (not_loud && not_noisy && now >= no_increase_until)
         change = 1;
-    if ((change < 0 && gain > opt.gain_min) || (change > 0 && gain < opt.gain_max)) {
+    if ((change < 0 && gain > opt.gain_min) || (change > 0 && gain < max)) {
         if (change < 0) {
             // Too high: don't come back soon, and wait longer each time
             no_increase_until = now + hold;
@@ -428,7 +458,7 @@ void airspyBeginBuffer(struct mag_buf *buf)
     buffer_noise = noisePower((const int16_t *) magbuf_sample(buf, 0), buf->validLength);
     if (sdrCurrentIndex() == 0 || Modes.mode_ac)
         measureLevels(buf);     // for Mode A/C, and the main radio's noise statistics
-    if (opt.gain < 0)
+    if (opt.adaptive_range || opt.adaptive_burst)
         autoGain();
 }
 
@@ -604,8 +634,9 @@ bool airspyOpen()
         fprintf(stderr, "airspy: out of memory\n");
         return false;
     }
+    const bool automatic = opt.adaptive_range || opt.adaptive_burst;
     if (!reopened)
-        gain = opt.gain >= 0 ? opt.gain : MAX(opt.gain_min, MIN(gain, opt.gain_max));
+        gain = automatic ? MAX(opt.gain_min, MIN(opt.gain, opt.gain_max)) : opt.gain;
     if (!check("opening the device", opt.serial ? lib.open_sn(&device, opt.serial) : lib.open(&device))) {
         device = NULL;
         return false;
@@ -613,6 +644,12 @@ bool airspyOpen()
     uint32_t id[6] = { 0 };
     if (check("reading the serial number", lib.board_partid_serialno_read(device, id)))
         log_with_timestamp("airspy: using device with serial %08X%08X", id[4], id[5]);
+    if (automatic)
+        log_with_timestamp("airspy: gain %d, automatic from %d to %d%s%s", gain, opt.gain_min,
+                           opt.adaptive_range ? opt.gain_max : MIN(opt.gain, opt.gain_max),
+                           opt.adaptive_range ? ", for the dynamic range" : "", opt.adaptive_burst ? ", for loud messages" : "");
+    else
+        log_with_timestamp("airspy: gain %d, fixed", gain);
 
     if (!check("setting the sample type", lib.set_sample_type(device, AIRSPY_SAMPLE_RAW)) ||
         !check("setting bit packing", lib.set_packing(device, opt.packing)))

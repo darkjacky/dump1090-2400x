@@ -5,34 +5,64 @@
 # dump1090-fa won't automatically start unless ENABLED=yes
 ENABLED=yes
 
+# ---- Receivers ----
+#
+# With one receiver, give each setting below one value.
+#
+# With several receivers, the settings from RECEIVER to ADAPTIVE_MAX_GAIN are lists: the first value
+# is for the first receiver, the second value for the second one, and so on. Separate the values with
+# commas, without spaces. For example, for an RTL-SDR and an Airspy:
+#
+#   RECEIVER=rtlsdr,airspy
+#   RECEIVER_SERIAL=00001000,26A464DC01234567
+#   RECEIVER_GAIN=40,13                    # 40 dB, step 13
+#   ADAPTIVE_DYNAMIC_RANGE=yes,yes         # both on
+#   ADAPTIVE_DYNAMIC_RANGE_TARGET=30,28
+#   ADAPTIVE_BURST=no,yes                  # only for the Airspy
+#   ADAPTIVE_MIN_GAIN=0,0
+#   ADAPTIVE_MAX_GAIN=48,21                # 48 dB, step 21
+#
+# A value that is left out means the default for that receiver: with RECEIVER_GAIN=40 the Airspy uses
+# its default, with RECEIVER_GAIN=,13 the RTL-SDR does.
+#
+# An Airspy uses the same settings, but some values have another meaning. That is explained at each
+# setting. Its gain is a step from 0 to 21, NOT dB. Values it can't use are reported in the log
+# (journalctl -u dump1090-fa), which also shows its serial number and how its gain is controlled.
+#
+# Limits:
+#  - only one receiver of each type
+#  - besides an Airspy, only one other receiver gets these settings
+#  - for types other than Airspy, adaptive gain only works if the receiver is the first in the list
+
 # SDR device type. Use "none" for a net-only configuration.
-# Several types separated by commas are used at the same time, for example rtlsdr,airspy
-# The first one provides the timestamps for MLAT, and the settings below (up to and including
-# ADAPTIVE_MAX_GAIN) are for devices other than an Airspy
+# If there are several, the first one provides the timestamps for MLAT.
 RECEIVER=rtlsdr
 # serial number or device index of device to use (only needed if there is more than one SDR connected)
+# Airspy: its serial number (hexadecimal). Empty: the first Airspy found
 RECEIVER_SERIAL=
 # Initial receiver gain, in dB. If adaptive gain is enabled (see below) the actual gain
 # may change over time
+# Airspy: 0 to 21, not dB. Empty: 13
 RECEIVER_GAIN=60
 
 # Adjust gain to try to achieve optimal dynamic range / noise floor?
+# Airspy: lower the gain if there is too much noise, raise it if there is room. Empty: yes
 ADAPTIVE_DYNAMIC_RANGE=yes
 # Target dynamic range in dB (leave blank to autoselect based on SDR type)
+# Airspy: how many dB the noise has to stay below full scale, 10 to 80. Higher means less gain. Empty: 28
 ADAPTIVE_DYNAMIC_RANGE_TARGET=
 # Reduce gain when loud message bursts from nearby aircraft are seen?
+# Airspy: lower the gain if more than 2% of the messages are too loud. Empty: yes
+#   With only this one on, the gain never goes above RECEIVER_GAIN.
+#   With "no" here and for ADAPTIVE_DYNAMIC_RANGE, the gain stays at RECEIVER_GAIN.
 ADAPTIVE_BURST=no
 # Gain range to allow when changing gain, in dB (empty = no limit)
+# Airspy: 0 to 21; higher values count as 21
 ADAPTIVE_MIN_GAIN=
 ADAPTIVE_MAX_GAIN=
 
-# Airspy settings, for RECEIVER=airspy or RECEIVER=rtlsdr,airspy. The dump1090 user needs access to
-# the device, see /usr/share/doc/dump1090-fa/60-airspy.rules
-# Serial number (hex), only needed if there is more than one
-AIRSPY_SERIAL=
-# Gain setting, 0-21. Leave blank for automatic
-AIRSPY_GAIN=
-# Supply power to an amplifier through the antenna cable?
+# Airspy only: supply power to an amplifier through the antenna cable? (one value, not a list)
+# The dump1090 user needs access to an Airspy, see /usr/share/doc/dump1090-fa/60-airspy.rules
 AIRSPY_BIAS_TEE=no
 
 # Turn on options to reduce load on slower CPUs, at the expense of slightly worse decoder performance.

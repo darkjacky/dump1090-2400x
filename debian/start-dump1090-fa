@@ -47,6 +47,79 @@ is_slow_cpu() {
     esac
 }
 
+# item <list> <n>: item n of a list separated by commas, empty if there is none
+item() {
+    echo "$1," | cut -d, -f"$2" | tr -d ' '
+}
+
+# Options for receiver number $1, of a type other than Airspy
+other_options() {
+    serial=$(item "$RECEIVER_SERIAL" $1)
+    gain=$(item "$RECEIVER_GAIN" $1)
+    target=$(item "$ADAPTIVE_DYNAMIC_RANGE_TARGET" $1)
+    min=$(item "$ADAPTIVE_MIN_GAIN" $1)
+    max=$(item "$ADAPTIVE_MAX_GAIN" $1)
+
+    if [ -n "$serial" ]; then OPTS="$OPTS --device-index $serial"; fi
+    if [ -n "$gain" ]; then OPTS="$OPTS --gain $gain"; fi
+    if [ "$(item "$ADAPTIVE_DYNAMIC_RANGE" $1)" = "yes" ]; then OPTS="$OPTS --adaptive-range"; fi
+    if [ -n "$target" ]; then OPTS="$OPTS --adaptive-range-target $target"; fi
+    if [ "$(item "$ADAPTIVE_BURST" $1)" = "yes" ]; then OPTS="$OPTS --adaptive-burst"; fi
+    if [ -n "$min" ]; then OPTS="$OPTS --adaptive-min-gain $min"; fi
+    if [ -n "$max" ]; then OPTS="$OPTS --adaptive-max-gain $max"; fi
+}
+
+# airspy_number <setting> <value> <min> <max> <keep|limit>: prints the value without decimals. One that
+# is too high (such as a gain in dB) becomes the maximum with "limit", and is not used with "keep"
+airspy_number() {
+    value=${2%%.*}
+    case "$value" in
+        '') if [ -z "$2" ]; then return; fi ;;
+        *[!0-9]*) value= ;;
+    esac
+    if [ -n "$value" ] && [ "$value" -gt "$4" ] && [ "$5" = "limit" ]; then value=$4; fi
+    if [ -z "$value" ] || [ "$value" -lt "$3" ] || [ "$value" -gt "$4" ]
+    then
+        echo "dump1090-fa: $1: $2 is not a value for an Airspy ($3 to $4), using its default" >&2
+    else
+        echo "$value"
+    fi
+}
+
+# Options for an Airspy as receiver number $1. Its gains are the steps 0 to 21, not dB
+airspy_options() {
+    serial=$(item "$RECEIVER_SERIAL" $1)
+    gain=$(airspy_number RECEIVER_GAIN "$(item "$RECEIVER_GAIN" $1)" 0 21 keep)
+    target=$(airspy_number ADAPTIVE_DYNAMIC_RANGE_TARGET "$(item "$ADAPTIVE_DYNAMIC_RANGE_TARGET" $1)" 10 80 keep)
+    min=$(airspy_number ADAPTIVE_MIN_GAIN "$(item "$ADAPTIVE_MIN_GAIN" $1)" 0 21 limit)
+    max=$(airspy_number ADAPTIVE_MAX_GAIN "$(item "$ADAPTIVE_MAX_GAIN" $1)" 0 21 limit)
+
+    # both are on unless there is a "no"
+    case "$(item "$ADAPTIVE_DYNAMIC_RANGE" $1)/$(item "$ADAPTIVE_BURST" $1)" in
+        no/no) adaptive=none ;;
+        no/*) adaptive=burst ;;
+        */no) adaptive=range ;;
+        *) adaptive=both ;;
+    esac
+
+    # settings of the first packages of this version
+    if [ -n "$AIRSPY_SERIAL" ]; then serial=$AIRSPY_SERIAL; fi
+    if [ -n "$AIRSPY_GAIN" ]; then gain=$AIRSPY_GAIN; adaptive=; fi
+
+    if [ -n "$serial" ]; then OPTS="$OPTS --airspy-serial $serial"; fi
+    if [ -n "$gain" ]; then OPTS="$OPTS --airspy-gain $gain"; fi
+    if [ -n "$adaptive" ]; then OPTS="$OPTS --airspy-adaptive $adaptive"; fi
+    if [ -n "$target" ]; then OPTS="$OPTS --airspy-range-target $target"; fi
+    if [ "${min:-0}" -gt "${max:-21}" ]
+    then
+        echo "dump1090-fa: ADAPTIVE_MIN_GAIN is higher than ADAPTIVE_MAX_GAIN for the Airspy, not using them" >&2
+    elif [ -n "$min$max" ]
+    then
+        OPTS="$OPTS --airspy-gain-range ${min:-0}:${max:-21}"
+    fi
+    if [ "$AIRSPY_BIAS_TEE" = "yes" ]; then OPTS="$OPTS --airspy-bias-tee"; fi
+}
+
 if [ "$CONFIG_STYLE" = "5" ]
 then
     # old style config file
@@ -65,23 +138,26 @@ else
         OPTS="$OPTS --device-type none"
     else
         if [ -n "$RECEIVER" ]; then OPTS="$OPTS --device-type $RECEIVER"; fi
-        if [ -n "$RECEIVER_SERIAL" ]; then OPTS="$OPTS --device-index $RECEIVER_SERIAL"; fi
-        if [ -n "$RECEIVER_GAIN" ]; then OPTS="$OPTS --gain $RECEIVER_GAIN"; fi
         if [ -n "$WISDOM" -a -f "$WISDOM" ]; then OPTS="$OPTS --wisdom $WISDOM"; fi
 
-        if [ "$ADAPTIVE_DYNAMIC_RANGE" = "yes" ]; then OPTS="$OPTS --adaptive-range"; fi
-        if [ -n "$ADAPTIVE_DYNAMIC_RANGE_TARGET" ]; then OPTS="$OPTS --adaptive-range-target $ADAPTIVE_DYNAMIC_RANGE_TARGET"; fi
-        if [ "$ADAPTIVE_BURST" = "yes" ]; then OPTS="$OPTS --adaptive-burst"; fi
-        if [ -n "$ADAPTIVE_MIN_GAIN" ]; then OPTS="$OPTS --adaptive-min-gain $ADAPTIVE_MIN_GAIN"; fi
-        if [ -n "$ADAPTIVE_MAX_GAIN" ]; then OPTS="$OPTS --adaptive-max-gain $ADAPTIVE_MAX_GAIN"; fi
-
-        case ",$RECEIVER," in
-            *,airspy,*)
-                if [ -n "$AIRSPY_SERIAL" ]; then OPTS="$OPTS --airspy-serial $AIRSPY_SERIAL"; fi
-                if [ -n "$AIRSPY_GAIN" ]; then OPTS="$OPTS --airspy-gain $AIRSPY_GAIN"; fi
-                if [ "$AIRSPY_BIAS_TEE" = "yes" ]; then OPTS="$OPTS --airspy-bias-tee"; fi
-                ;;
-        esac
+        # each receiver has its own value in the lists. dump1090 has one set of
+        # options for an Airspy and one for other types, so that is for the first other one
+        n=0
+        other=
+        for type in $(echo "$RECEIVER" | tr ',' ' ')
+        do
+            n=$((n + 1))
+            if [ "$type" = "airspy" ]
+            then
+                airspy_options $n
+            elif [ -z "$other" ]
+            then
+                other=$type
+                other_options $n
+            else
+                echo "dump1090-fa: the receiver settings for $type are not used, only those for $other" >&2
+            fi
+        done
 
         if is_slow_cpu
         then

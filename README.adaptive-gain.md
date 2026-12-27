@@ -154,9 +154,12 @@ adaptive gain section.
 Currently, adaptive gain is only supported on rtlsdr devices. Support for other
 SDRs is planned for the future.
 
-An Airspy has an automatic gain of its own, which works independently of these
-settings: see [README-multi.md](README-multi.md#gain). If several receivers are
-used, adaptive gain is for the first one.
+An Airspy has an automatic gain of its own, with other options and rules: see
+[README-multi.md](README-multi.md#gain). In `/etc/default/dump1090-fa` it uses
+the same settings, as the
+[second value of a list](README-multi.md#one-value-for-each-receiver) if it is
+the second receiver. If several receivers are used, the adaptive gain described
+here only works for the first one.
 
 If you're a developer and want to add support for your SDR, you'll need
 to implement the gain control API used in `sdr.[ch]`. See `sdr_rtlsdr.c`

@@ -81,6 +81,8 @@ changed it.
 | `--device-type <list>` | `rtlsdr` | receivers to use, separated by commas, main one first |
 | `--airspy-serial <hex>` | first one found | which Airspy, if there are several |
 | `--airspy-gain <0..21>` | `auto` | fixed gain, or `auto` |
+| `--airspy-adaptive <mode>` | `both` | automatic gain that starts at the `--airspy-gain` before it: `range`, `burst`, `both` or `none` |
+| `--airspy-range-target <dB>` | `28` | for `range`: how far the noise has to be below full scale |
 | `--airspy-gain-range <min>:<max>` | `0:21` | limits for the automatic gain |
 | `--airspy-fix <0\|1\|2>` | `2` | error correction: none, single bits, or as many as is safe |
 | `--airspy-effort <1..60>` | `60` | how weak the messages are that it tries to decode; lower uses less CPU |
@@ -97,8 +99,35 @@ In `/etc/default/dump1090-fa`, any of these can go in `EXTRA_OPTIONS`, for examp
     RECEIVER=rtlsdr,airspy
     EXTRA_OPTIONS="--airspy-gain-range 5:18"
 
-A package built from this version also has separate settings there: `AIRSPY_SERIAL`, `AIRSPY_GAIN` and
-`AIRSPY_BIAS_TEE`. They need its `start-dump1090-fa`; an older one ignores them.
+### One value for each receiver
+
+With this version's `start-dump1090-fa` (the packages have it), the receiver settings in that file can be
+lists, in the order of `RECEIVER`:
+
+    RECEIVER=rtlsdr,airspy
+    RECEIVER_SERIAL=00001000,26A464DC01234567
+    RECEIVER_GAIN=8.7,11
+    ADAPTIVE_DYNAMIC_RANGE=yes,no
+    ADAPTIVE_BURST=no,yes
+    ADAPTIVE_DYNAMIC_RANGE_TARGET=34.5,
+    ADAPTIVE_MIN_GAIN=0,0
+    ADAPTIVE_MAX_GAIN=48,21
+
+A receiver without a value uses its default, so with single values everything is for the first receiver.
+For an Airspy they mean:
+
+| Setting | For an Airspy | Default |
+|---|---|---|
+| `RECEIVER_SERIAL` | serial number (hex), as shown in the log | the first one found |
+| `RECEIVER_GAIN` | gain, 0-21 and not dB: the first one if it's automatic | 13 |
+| `ADAPTIVE_DYNAMIC_RANGE` | automatic gain from the noise level | yes |
+| `ADAPTIVE_DYNAMIC_RANGE_TARGET` | how far the noise has to be below full scale, in dB | 28 |
+| `ADAPTIVE_BURST` | automatic gain from loud messages | yes |
+| `ADAPTIVE_MIN_GAIN`, `ADAPTIVE_MAX_GAIN` | limits, 0-21; higher values count as 21 | 0 and 21 |
+
+`no` for both adaptive settings makes the gain fixed. Values that an Airspy can't use are reported in the log,
+and its default is used. `AIRSPY_BIAS_TEE=yes` is a separate setting. An older `start-dump1090-fa` doesn't
+know lists: it would turn off the adaptive gain of the first receiver, because `yes,no` isn't `yes`.
 
 ## Gain
 
@@ -107,7 +136,7 @@ times, and changing the gain of one has no effect on the other.
 
 | | RTL-SDR | Airspy |
 |---|---|---|
-| Turned on by | `--adaptive-range` and/or `--adaptive-burst` (`ADAPTIVE_...` settings) | on unless `--airspy-gain` has a number |
+| Turned on by | `--adaptive-range` and/or `--adaptive-burst` (`ADAPTIVE_...` settings) | on unless `--airspy-gain` has a number, or `--airspy-adaptive` |
 | Decides from | the noise level, compared with the wanted dynamic range | strength of the decoded messages, and the noise level |
 | How often | searches at the start, and again after `--adaptive-range-rescan-delay` seconds | looks at the last 10 seconds, all the time |
 | Changes by | steps of the tuner, trying several during a search | one step of 0-21, no search |
@@ -124,6 +153,8 @@ Every 10 seconds:
   needed to judge that), or if the noise is above -28 dBFS
 * **one step up** if fewer than 1% are stronger than -8 dBFS and the noise is below -33 dBFS. With fewer
   than 50 messages the noise has to be below -45 dBFS
+* with `--airspy-adaptive range`, it only looks at the noise. The two levels are the range target and 5 dB more
+* with `--airspy-adaptive burst`, it only looks at the messages, and doesn't go above the gain it started with
 * after a step down, no step up for 5 minutes. That time doubles with every step down, up to an hour,
   so it settles instead of going back and forth
 

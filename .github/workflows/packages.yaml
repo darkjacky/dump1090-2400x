@@ -87,7 +87,7 @@ jobs:
             cat .github/release-notes.md
             if [ -n "$previous" ]; then
               echo; echo "## Changes since $previous"; echo
-              git log --no-merges --format='* %s (%h)' "$previous..HEAD"
+              git log --no-merges --format='### %s (%h)%n%n%b' "$previous..HEAD" | sed '/^Co-Authored-By:/d'
             fi
           } > notes.md
           cd out
