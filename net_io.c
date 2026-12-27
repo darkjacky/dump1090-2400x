@@ -1314,6 +1314,11 @@ static int decodeBinMessage(struct client *c, char *p) {
             if (0x1A == ch) {p++;}
         }
 
+        // An empty Mode A/C message only keeps the connection alive (see send_beast_heartbeat).
+        // dump1090 and mlat-client send these when they have nothing else to send
+        if (msgLen == MODEAC_MSG_BYTES && !mm.timestampMsg && mm.signalLevel == 0 && !msg[0] && !msg[1])
+            return 0;
+
         if (msgLen == MODEAC_MSG_BYTES) { // ModeA or ModeC
             Modes.stats_current.remote_received_modeac++;
             decodeModeAMessage(&mm, ((msg[0] << 8) | msg[1]));
