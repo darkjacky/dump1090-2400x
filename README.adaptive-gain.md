@@ -154,6 +154,10 @@ adaptive gain section.
 Currently, adaptive gain is only supported on rtlsdr devices. Support for other
 SDRs is planned for the future.
 
+An Airspy has an automatic gain of its own, which works independently of these
+settings: see [README-multi.md](README-multi.md#gain). If several receivers are
+used, adaptive gain is for the first one.
+
 If you're a developer and want to add support for your SDR, you'll need
 to implement the gain control API used in `sdr.[ch]`. See `sdr_rtlsdr.c`
 (`rtlsdrGetGain`, `rtlsdrSetGain`, etc) for examples.

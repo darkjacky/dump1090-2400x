@@ -31,6 +31,21 @@ many other Linux or Unix-like systems.
 * **dump1090-fa**: [FlightAware](https://github.com/flightaware/dump1090) and the earlier
   dump1090 authors.
 
+## Airspy, and several receivers at once (this fork)
+
+dump1090 can use an Airspy Mini or R2 directly, alone or at the same time as another receiver:
+
+    dump1090 --device-type rtlsdr,airspy ...
+
+The web page shows the message rate of each. If one fails, dump1090 keeps running with the other. On a
+Raspberry Pi 4, an RTL-SDR and an Airspy Mini together take 60% of one core, against 135% for dump1090
+and airspy_adsb.
+
+![Message rate on the web page: the total, and below it rtlsdr, airspy and mlat](images/message-rates.png)
+
+**[README-multi.md](README-multi.md)** explains how to install and compile it, all settings, gain, ppm
+and MLAT.
+
 ## DEMOD_2400X demodulator (this branch)
 
 This branch adds an alternative Mode S demodulator for 2.4 MHz SDR input
@@ -101,6 +116,9 @@ libLimeSuite.
 
 ``make SOAPYSDR=no`` will disable SoapySDR support and remove the dependency on
 libSoapySDR.
+
+``make AIRSPY=no`` will disable Airspy support. It needs no library to build; to use an Airspy,
+install libairspy (`libairspy0` on Debian). See [README-multi.md](README-multi.md#compiling).
 
 ## Building on OSX
 
