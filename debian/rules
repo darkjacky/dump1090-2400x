@@ -17,6 +17,7 @@ include /usr/share/dpkg/default.mk
 ifeq (,$(filter custom,$(DEB_BUILD_PROFILES)))
   # Standard build
   RTLSDR = yes
+  AIRSPY = yes
   BLADERF = yes
   HACKRF = yes
   LIMESDR = yes
@@ -27,6 +28,11 @@ else
     RTLSDR = yes
   else
     RTLSDR = no
+  endif
+  ifneq (,$(filter airspy,$(DEB_BUILD_PROFILES)))
+    AIRSPY = yes
+  else
+    AIRSPY = no
   endif
   ifneq (,$(filter bladerf,$(DEB_BUILD_PROFILES)))
     BLADERF = yes
@@ -51,7 +57,7 @@ else
 endif
 
 override_dh_auto_build:
-	dh_auto_build -- ARCH=$(DEB_HOST_ARCH) RTLSDR=$(RTLSDR) BLADERF=$(BLADERF) HACKRF=$(HACKRF) LIMESDR=$(LIMESDR) SOAPYSDR=$(SOAPYSDR) DUMP1090_VERSION=$(DEB_VERSION)
+	dh_auto_build -- ARCH=$(DEB_HOST_ARCH) RTLSDR=$(RTLSDR) AIRSPY=$(AIRSPY) BLADERF=$(BLADERF) HACKRF=$(HACKRF) LIMESDR=$(LIMESDR) SOAPYSDR=$(SOAPYSDR) DUMP1090_VERSION=$(DEB_VERSION)
 
 override_dh_install:
 	dh_install

@@ -243,21 +243,38 @@ static void showVersion()
 {
     printf("-----------------------------------------------------------------------------\n");
     printf("| dump1090 ModeS Receiver     %45s |\n", MODES_DUMP1090_VARIANT " " MODES_DUMP1090_VERSION);
-    printf("| build options: %-58s |\n",
-           ""
+    // As many options on each line as fit
+    static const char * const options[] = {
 #ifdef ENABLE_RTLSDR
-           "ENABLE_RTLSDR "
+        "ENABLE_RTLSDR",
+#endif
+#ifdef ENABLE_AIRSPY
+        "ENABLE_AIRSPY",
 #endif
 #ifdef ENABLE_BLADERF
-           "ENABLE_BLADERF "
+        "ENABLE_BLADERF",
 #endif
 #ifdef ENABLE_HACKRF
-           "ENABLE_HACKRF "
+        "ENABLE_HACKRF",
 #endif
 #ifdef ENABLE_LIMESDR
-           "ENABLE_LIMESDR "
+        "ENABLE_LIMESDR",
 #endif
-           );
+#ifdef ENABLE_SOAPYSDR
+        "ENABLE_SOAPYSDR",
+#endif
+        NULL
+    };
+    const char *title = "build options:";
+    const char * const *option = options;
+    do {
+        char line[59] = "";
+        size_t used = 0;
+        while (*option && used + strlen(*option) + 1 < sizeof(line))
+            used += snprintf(line + used, sizeof(line) - used, "%s ", *option++);
+        printf("| %-14s %-58s |\n", title, line);
+        title = "";
+    } while (*option);
     printf("-----------------------------------------------------------------------------\n");
 }
 

@@ -102,7 +102,7 @@ limited SDR support only.
 
 Pass `--build-profiles` to `dpkg-buildpackage` with a comma-separated list of
 profiles. The list of profiles should include `custom` and zero or more of
-`rtlsdr`, `bladerf`, `hackrf`, `limesdr`, 'soapysdr' depending on what you want:
+`rtlsdr`, `airspy`, `bladerf`, `hackrf`, `limesdr`, 'soapysdr' depending on what you want:
 
 ```bash
 $ dpkg-buildpackage -b --no-sign --build-profiles=custom,rtlsdr          # builds with rtlsdr support only
@@ -132,7 +132,7 @@ libLimeSuite.
 ``make SOAPYSDR=no`` will disable SoapySDR support and remove the dependency on
 libSoapySDR.
 
-``make AIRSPY=no`` will disable Airspy support. It needs no library to build; to use an Airspy,
+``make AIRSPY=yes`` will enable Airspy support. It needs no library to build; to use an Airspy,
 install libairspy (`libairspy0` on Debian). See [README-multi.md](README-multi.md#compiling).
 
 ## Building on OSX

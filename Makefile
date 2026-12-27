@@ -10,8 +10,9 @@ DUMP1090_CPPFLAGS += -DDEMOD_2400X -DUSE_MAGNITUDE -DDEMOD_2400X_COHERENT
 LIBS = -lpthread -lm
 SDR_OBJ = cpu.o sdr.o fifo.o sdr_ifile.o dsp/helpers/tables.o
 
-# The Airspy library is only needed when running; use AIRSPY=no to leave out support
-AIRSPY ?= yes
+# Airspy support has to be asked for with AIRSPY=yes: there is no library to detect, as it is only
+# needed when running
+AIRSPY ?= no
 
 # Try to autodetect available libraries via pkg-config if no explicit setting was used
 PKGCONFIG=$(shell pkg-config --version >/dev/null 2>&1 && echo "yes" || echo "no")

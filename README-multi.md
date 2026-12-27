@@ -44,7 +44,8 @@ You can use one device of each type.
 
 ## Compiling
 
-Airspy support needs nothing extra to compile, and is on by default. dump1090 doesn't link to
+Airspy support needs nothing extra to compile, but has to be turned on with `AIRSPY=yes`. The packages
+have it. dump1090 doesn't link to
 libairspy but loads it when it starts the Airspy, so only the system that runs it needs the library
 (`libairspy0` on Debian and Raspberry Pi OS). Without it everything else works, and the Airspy has the
 status "error".
@@ -52,7 +53,7 @@ status "error".
 For an RTL-SDR and an Airspy, on Debian or Raspberry Pi OS:
 
     sudo apt install build-essential pkg-config librtlsdr-dev libusb-1.0-0-dev libncurses-dev libairspy0
-    make
+    make AIRSPY=yes
 
 `make` starts with a list of what it will support; `make showconfig` shows only that. It should include
 `Airspy support: yes` and `RTLSDR support: yes`. RTL-SDR support is only included if `librtlsdr-dev`
@@ -60,9 +61,9 @@ and `pkg-config` are installed.
 
 | Command | Result |
 |---|---|
-| `make` | Airspy, and the receivers whose libraries are found |
-| `make RTLSDR=no` | without RTL-SDR; `librtlsdr-dev` isn't needed |
-| `make AIRSPY=no` | without Airspy |
+| `make` | the receivers whose libraries are found, no Airspy |
+| `make AIRSPY=yes` | the same, and Airspy |
+| `make AIRSPY=yes RTLSDR=no` | Airspy without RTL-SDR; `librtlsdr-dev` isn't needed |
 
 Airspy needs the DEMOD_2400X demodulator. That is on by default, and can't be combined with
 `--no-demod2400x`.

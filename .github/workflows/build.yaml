@@ -37,7 +37,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends debhelper librtlsdr-dev libbladerf-dev libhackrf-dev liblimesuite-dev libsoapysdr-dev libusb-1.0-0-dev pkg-config libncurses5-dev ${{ matrix.compiler }}
       - name: Build it
         run: |
-          make RTLSDR=yes BLADERF=yes HACKRF=yes LIMESDR=yes SOAPYSDR=yes all
+          make RTLSDR=yes AIRSPY=yes BLADERF=yes HACKRF=yes LIMESDR=yes SOAPYSDR=yes all
       - name: Run tests
         run: |
           make test

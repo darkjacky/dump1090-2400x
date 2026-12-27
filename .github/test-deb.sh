@@ -14,7 +14,8 @@ ldconfig -p | grep libairspy.so.0
 # Decode a second of silence, once for each kind of receiver. At the end of a file, dump1090 exits with 1
 head -c 4800000 /dev/zero | tr '\0' '\177' > /tmp/rtl.uc8
 head -c 24000000 /dev/zero | tr '\0' '\010' > /tmp/airspy.bin
-dump1090-fa --version
+dump1090-fa --version | tee /tmp/version
+grep ENABLE_AIRSPY /tmp/version
 decode() {
     dump1090-fa --fix --stats "$@" > /tmp/out 2>&1 || true
     grep '2400000 samples processed' /tmp/out
