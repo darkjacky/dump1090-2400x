@@ -1,0 +1,95 @@
+name: Packages and release
+
+# Every push to main that changes more than documentation becomes a release with .deb packages.
+# If one of the packages can't be built, tested or installed, there is no release.
+on:
+  push:
+    branches: [ main ]
+    paths-ignore: [ '**.md', 'images/**' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: packages
+
+jobs:
+  package:
+    name: ${{ matrix.distro }} ${{ matrix.arch }}
+    strategy:
+      matrix:
+        distro: [ bookworm, trixie ]
+        arch: [ amd64, arm64, armhf ]
+        include:
+          - { distro: bookworm, suffix: deb12 }
+          - { distro: trixie, suffix: deb13 }
+          - { arch: amd64, platform: linux/amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, platform: linux/arm64, runner: ubuntu-24.04-arm }
+          - { arch: armhf, platform: linux/arm/v7, runner: ubuntu-24.04 }    # emulated
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      IMAGE: debian:${{ matrix.distro }}
+      PLATFORM: ${{ matrix.platform }}
+      SUFFIX: ${{ matrix.suffix }}
+      NAME: ${{ matrix.distro }}_${{ matrix.arch }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          submodules: true
+      - name: Set up emulation
+        if: matrix.arch == 'armhf'
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: linux/arm/v7
+      - name: Build and test
+        run: |
+          base=$(dpkg-parsechangelog -S Version | sed 's/~.*//')
+          file=dump1090-fa_$base-2400x.${GITHUB_RUN_NUMBER}_$NAME.deb
+          mkdir out
+          docker run --rm --platform "$PLATFORM" -v "$PWD:/src:ro" -v "$PWD/out:/out" "$IMAGE" \
+            /src/.github/build-deb.sh "$base~2400x.$GITHUB_RUN_NUMBER~$SUFFIX" "$file"
+          echo "file=$file" >> "$GITHUB_ENV"
+      - name: Install it in a clean system
+        run: |
+          docker run --rm --platform "$PLATFORM" -v "$PWD:/src:ro" "$IMAGE" /src/.github/test-deb.sh "/src/out/$file"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.NAME }}
+          path: out/*.deb
+          if-no-files-found: error
+
+  release:
+    name: Release
+    needs: package
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish
+        run: |
+          version=$(dpkg-parsechangelog -S Version | sed 's/~.*//')-2400x.$GITHUB_RUN_NUMBER
+          previous=$(git describe --tags --abbrev=0 --match 'v*-2400x.*' 2>/dev/null || true)
+          {
+            cat .github/release-notes.md
+            if [ -n "$previous" ]; then
+              echo; echo "## Changes since $previous"; echo
+              git log --no-merges --format='* %s (%h)' "$previous..HEAD"
+            fi
+          } > notes.md
+          cd out
+          test "$(ls *.deb | wc -l)" = 6
+          sha256sum *.deb > SHA256SUMS
+          gh release create "v$version" --target "$GITHUB_SHA" --title "dump1090-fa $version" --notes-file ../notes.md *.deb SHA256SUMS

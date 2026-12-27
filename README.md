@@ -46,6 +46,21 @@ and airspy_adsb.
 **[README-multi.md](README-multi.md)** explains how to install and compile it, all settings, gain, ppm
 and MLAT.
 
+## Packages
+
+The [latest release](https://github.com/darkjacky/dump1090-2400x/releases/latest) has packages for Debian
+and Raspberry Pi OS, bookworm (12) and trixie (13): 64-bit ARM (`arm64`), 32-bit ARM (`armhf`, from the
+Raspberry Pi 2 on) and Intel/AMD (`amd64`). This shows which one you need:
+
+    . /etc/os-release; echo $VERSION_CODENAME; dpkg --print-architecture
+
+Install it with `sudo apt install ./dump1090-fa_....deb`. It replaces an installed dump1090-fa, and keeps
+your settings in `/etc/default/dump1090-fa` if you answer "keep" when it asks. FlightAware's own package
+would replace it again as soon as that has a newer version; `sudo apt-mark hold dump1090-fa` prevents that.
+
+GitHub builds the packages and a new release for each push to `main` that changes more than documentation
+([packages.yaml](.github/workflows/packages.yaml)).
+
 ## DEMOD_2400X demodulator (this branch)
 
 This branch adds an alternative Mode S demodulator for 2.4 MHz SDR input

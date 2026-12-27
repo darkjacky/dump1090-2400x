@@ -1,7 +1,8 @@
 Source: dump1090-fa
 Section: embedded
 Priority: extra
-Maintainer: Oliver Jowett <oliver.jowett@flightaware.com>
+Maintainer: darkjacky <6249395+darkjacky@users.noreply.github.com>
+XSBC-Original-Maintainer: Oliver Jowett <oliver.jowett@flightaware.com>
 Build-Depends: debhelper(>=12),
   librtlsdr-dev <!custom> <rtlsdr>,
   libbladerf-dev <!custom> <bladerf>,
@@ -11,15 +12,16 @@ Build-Depends: debhelper(>=12),
   libusb-1.0-0-dev <!custom> <rtlsdr> <bladerf> <hackrf> <limesdr>,
   pkg-config, libncurses5-dev
 Standards-Version: 3.9.3
-Homepage: http://www.flightaware.com/
-Vcs-Git: https://github.com/flightaware/dump1090.git
+Homepage: https://github.com/darkjacky/dump1090-2400x
+Vcs-Git: https://github.com/darkjacky/dump1090-2400x.git
 
 Package: dump1090-fa
 Architecture: any
 Pre-Depends: ${misc:Pre-Depends}
 Depends: ${shlibs:Depends}, ${misc:Depends}, adduser, lighttpd
-Suggests: libairspy0
+Recommends: libairspy0
 Description: FlightAware ADS-B Ground Station System for SDRs
  Networked Aviation Mode S / ADS-B decoder/translator with support
- for RTL-SDR, BladeRF, HackRF, and LimeSDR software defined radio USB
- device support.
+ for RTL-SDR, Airspy, BladeRF, HackRF, and LimeSDR software defined radio
+ USB device support. This version has the DEMOD_2400X demodulator and can
+ use several receivers at once.
