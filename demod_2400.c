@@ -85,10 +85,10 @@ static void init_bitsets()
         valid_df_long_bitset |= (1 << 24) | (1 << 25) | (1 << 26) | (1 << 27) | (1 << 28) | (1 << 29) | (1 << 30) | (1 << 31);
 
     // if we can also repair DF damage, include those corrections
-    if (Modes.fix_df && Modes.nfix_crc) {
+    if (Modes.fix_df && Modes.decoder.nfix_crc) {
         valid_df_short_bitset |= generate_damage_set(11, 1);
-        valid_df_long_bitset |= generate_damage_set(17, Modes.nfix_crc);
-        valid_df_long_bitset |= generate_damage_set(18, Modes.nfix_crc);
+        valid_df_long_bitset |= generate_damage_set(17, Modes.decoder.nfix_crc);
+        valid_df_long_bitset |= generate_damage_set(18, Modes.decoder.nfix_crc);
     }
 }
 
@@ -103,7 +103,9 @@ void demodulate2400(struct mag_buf *mag)
     unsigned char msg1[MODES_LONG_MSG_BYTES], msg2[MODES_LONG_MSG_BYTES], *msg;
     uint32_t j;
 
-    static unsigned last_message_end = 0;
+    static unsigned message_ends[SDR_MAX_RADIOS];
+    unsigned *const message_end = &message_ends[sdrCurrentIndex()];
+    unsigned last_message_end = *message_end;
 
     // initialize bitsets on first call
     if (!valid_df_short_bitset)
@@ -441,6 +443,7 @@ void demodulate2400(struct mag_buf *mag)
         // no trailing data to pass this time
         last_message_end -= mlen;
     }
+    *message_end = last_message_end;
 }
 
 #ifdef MODEAC_DEBUG

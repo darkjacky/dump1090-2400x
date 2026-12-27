@@ -85,11 +85,15 @@ uint32_t modesChecksum(const uint8_t *message, int bits)
     return rem;
 }
 
-static struct errorinfo *bitErrorTable_short;
-static int bitErrorTableSize_short;
-
-static struct errorinfo *bitErrorTable_long;
-static int bitErrorTableSize_long;
+// Error correction tables for up to 0, 1 or 2 bits. Receivers can use different ones
+struct error_tables {
+    int ready;
+    struct errorinfo *short_table, *long_table;
+    int short_size, long_size;
+    uint8_t short_filter[8192], long_filter[8192];      // see prepareSyndromeFilter()
+};
+static struct error_tables error_tables[3];
+static const struct error_tables *tables = &error_tables[0];
 
 // compare two errorinfo structures
 static int syndrome_compare(const void *x, const void *y) {
@@ -358,7 +362,6 @@ static struct errorinfo *prepareErrorTable(int bits, int max_correct, int max_de
 
 // One bit per value of a syndrome's low 16 bits: set if any correctable syndrome has them.
 // Nearly all syndromes of undecodable messages are ruled out here, without a search.
-static uint8_t syndromeFilter_short[8192], syndromeFilter_long[8192];
 
 static void prepareSyndromeFilter(uint8_t *filter, const struct errorinfo *table, int size)
 {
@@ -367,36 +370,39 @@ static void prepareSyndromeFilter(uint8_t *filter, const struct errorinfo *table
         filter[(table[i].syndrome & 0xffff) >> 3] |= (uint8_t) (1 << (table[i].syndrome & 7));
 }
 
-// Precompute syndrome tables for 56- and 112-bit messages.
+// Precompute syndrome tables for 56- and 112-bit messages, and use them.
 void modesChecksumInit(int fixBits)
 {
     initLookupTables();
 
-    switch (fixBits) {
-    case 0:
-        bitErrorTable_short = bitErrorTable_long = NULL;
-        bitErrorTableSize_short = bitErrorTableSize_long = 0;
-        break;
+    const int k = (fixBits <= 0 ? 0 : fixBits > 2 ? 2 : fixBits);
+    struct error_tables *t = &error_tables[k];
+    if (!t->ready) {
+        if (k == 1) {
+            // For 1 bit correction, we have 100% coverage up to 4 bit detection, so don't bother
+            // with flagging collisions there.
+            t->short_table = prepareErrorTable(MODES_SHORT_MSG_BITS, 1, 1, &t->short_size);
+            t->long_table = prepareErrorTable(MODES_LONG_MSG_BITS, 1, 1, &t->long_size);
+        } else if (k == 2) {
+            // Detect out to 4 bit errors; this reduces our 2-bit coverage to about 65%.
+            // This can take a little while - tell the user.
+            fprintf(stderr, "Preparing error correction tables.. ");
+            t->short_table = prepareErrorTable(MODES_SHORT_MSG_BITS, 2, 4, &t->short_size);
+            t->long_table = prepareErrorTable(MODES_LONG_MSG_BITS, 2, 4, &t->long_size);
+            fprintf(stderr, "done.\n");
+        }
 
-    case 1:
-        // For 1 bit correction, we have 100% coverage up to 4 bit detection, so don't bother
-        // with flagging collisions there.
-        bitErrorTable_short = prepareErrorTable(MODES_SHORT_MSG_BITS, 1, 1, &bitErrorTableSize_short);
-        bitErrorTable_long = prepareErrorTable(MODES_LONG_MSG_BITS, 1, 1, &bitErrorTableSize_long);
-        break;
-
-    default:
-        // Detect out to 4 bit errors; this reduces our 2-bit coverage to about 65%.
-        // This can take a little while - tell the user.
-        fprintf(stderr, "Preparing error correction tables.. ");
-        bitErrorTable_short = prepareErrorTable(MODES_SHORT_MSG_BITS, 2, 4, &bitErrorTableSize_short);
-        bitErrorTable_long = prepareErrorTable(MODES_LONG_MSG_BITS, 2, 4, &bitErrorTableSize_long);
-        fprintf(stderr, "done.\n");
-        break;
+        prepareSyndromeFilter(t->short_filter, t->short_table, t->short_size);
+        prepareSyndromeFilter(t->long_filter, t->long_table, t->long_size);
+        t->ready = 1;
     }
+    tables = t;
+}
 
-    prepareSyndromeFilter(syndromeFilter_short, bitErrorTable_short, bitErrorTableSize_short);
-    prepareSyndromeFilter(syndromeFilter_long, bitErrorTable_long, bitErrorTableSize_long);
+// Use the tables for up to this many bits; modesChecksumInit() must have made them before
+void modesChecksumSelect(int fixBits)
+{
+    tables = &error_tables[fixBits <= 0 ? 0 : fixBits > 2 ? 2 : fixBits];
 }
 
 // Given an error syndrome and message length, return
@@ -413,13 +419,13 @@ struct errorinfo *modesChecksumDiagnose(uint32_t syndrome, int bitlen)
         return &NO_ERRORS;
 
     assert (bitlen == 56 || bitlen == 112);
-    if (bitlen == 56) { table = bitErrorTable_short; tablesize = bitErrorTableSize_short; }
-    else { table = bitErrorTable_long; tablesize = bitErrorTableSize_long; }
+    if (bitlen == 56) { table = tables->short_table; tablesize = tables->short_size; }
+    else { table = tables->long_table; tablesize = tables->long_size; }
 
     if (!table)
         return NULL;
 
-    const uint8_t *filter = (bitlen == 56 ? syndromeFilter_short : syndromeFilter_long);
+    const uint8_t *filter = (bitlen == 56 ? tables->short_filter : tables->long_filter);
     if (!((filter[(syndrome & 0xffff) >> 3] >> (syndrome & 7)) & 1))
         return NULL;
 

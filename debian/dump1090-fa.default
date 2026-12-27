@@ -5,7 +5,10 @@
 # dump1090-fa won't automatically start unless ENABLED=yes
 ENABLED=yes
 
-# SDR device type. Use "none" for a net-only configuration
+# SDR device type. Use "none" for a net-only configuration.
+# Several types separated by commas are used at the same time, for example rtlsdr,airspy
+# The first one provides the timestamps for MLAT, and the settings below (up to and including
+# ADAPTIVE_MAX_GAIN) are for devices other than an Airspy
 RECEIVER=rtlsdr
 # serial number or device index of device to use (only needed if there is more than one SDR connected)
 RECEIVER_SERIAL=
@@ -22,6 +25,15 @@ ADAPTIVE_BURST=no
 # Gain range to allow when changing gain, in dB (empty = no limit)
 ADAPTIVE_MIN_GAIN=
 ADAPTIVE_MAX_GAIN=
+
+# Airspy settings, for RECEIVER=airspy or RECEIVER=rtlsdr,airspy. The dump1090 user needs access to
+# the device, see /usr/share/doc/dump1090-fa/60-airspy.rules
+# Serial number (hex), only needed if there is more than one
+AIRSPY_SERIAL=
+# Gain setting, 0-21. Leave blank for automatic
+AIRSPY_GAIN=
+# Supply power to an amplifier through the antenna cable?
+AIRSPY_BIAS_TEE=no
 
 # Turn on options to reduce load on slower CPUs, at the expense of slightly worse decoder performance.
 # Setting "auto" will enable these options only if the CPU appears to be a slow CPU (currently this

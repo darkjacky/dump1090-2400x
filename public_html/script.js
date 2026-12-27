@@ -52,6 +52,9 @@ var MessageCountHistory_UAT = [];
 var MessageRate = 0;
 var UatMessageRate = 0;
 
+// Message rate and status of each radio, and of external sources: [{name, rate, status, error}]
+var SourceMessageRates = [];
+
 var NBSP='\u00a0';
 
 var layers;
@@ -124,7 +127,7 @@ function processReceiverUpdate(data, receiver_source) {
                 }
 
                 // Maintain a 30 second rollinng history of message counts
-                MessageCountHistory.push({ 'time' : now, 'messages' : data.messages});
+                MessageCountHistory.push({ 'time' : now, 'messages' : data.messages, 'sources' : data.sources || []});
                 // .. and clean up any old values
                 if ((now - MessageCountHistory[0].time) > 30)
                         MessageCountHistory.shift();
@@ -1323,9 +1326,11 @@ function refreshSelected() {
                 if (MessageRate !== null) {
                         $('#dump1090_message_rate').text(MessageRate.toFixed(1) + '/sec');
                 }
+                showSourceMessageRates();
         } else {
                 $('#adsb_datasource_checkbox, #adsb_datasource_label').hide();
                 $('#adsb_message_rate_row').hide();
+                $('#source_message_rates').empty();
         }
 
         if (UAT_Enabled) {
@@ -1568,6 +1573,7 @@ function updateMessageRates () {
                 MessageRate = null;
         }
 
+        updateSourceMessageRates();
 
         if (MessageCountHistory_UAT.length > 1) {
                 var message_time_delta = MessageCountHistory_UAT[MessageCountHistory_UAT.length-1].time - MessageCountHistory_UAT[0].time;
@@ -1577,6 +1583,50 @@ function updateMessageRates () {
         } else {
                 UatMessageRate = null;
         }
+}
+
+// The same for each source. The total above leaves out copies of messages that another source
+// also received, so it is less than the sum of these
+function updateSourceMessageRates() {
+        SourceMessageRates = [];
+        if (MessageCountHistory.length < 1)
+                return;
+
+        var last = MessageCountHistory[MessageCountHistory.length-1];
+        (last.sources || []).forEach(function(source) {
+                var rate = null;
+                // since the oldest data in which this source exists
+                for (var i = 0; i < MessageCountHistory.length - 1 && rate === null; i++) {
+                        var first = (MessageCountHistory[i].sources || []).find(function(s) { return s.name === source.name; });
+                        var seconds = last.time - MessageCountHistory[i].time;
+                        if (first && seconds > 0)
+                                rate = Math.max(source.messages - first.messages, 0) / seconds;
+                }
+                SourceMessageRates.push({ 'name': source.name, 'rate': rate, 'status': source.status, 'error': source.error });
+        });
+}
+
+// List what each source does if there are several, or if something is wrong
+function showSourceMessageRates() {
+        var list = $('#source_message_rates');
+        var show = SourceMessageRates.length > 1 || SourceMessageRates.some(function(s) { return s.status !== 'ok'; });
+        var sources = show ? SourceMessageRates : [];
+
+        // Rows are kept and only their text changes, so that tooltips stay
+        while (list.children().length > sources.length)
+                list.children().last().remove();
+        while (list.children().length < sources.length)
+                list.append($('<div>').append($('<dt>'), $('<dd>')));
+
+        sources.forEach(function(source, i) {
+                var row = list.children().eq(i);
+                var ok = source.status === 'ok';
+                row.find('dt').text(source.name);
+                row.find('dd')
+                        .text(!ok ? source.status : source.rate === null ? 'n/a' : source.rate.toFixed(1) + '/sec')
+                        .toggleClass('source_error', source.status === 'error');
+                row.attr('title', ok ? '' : source.error || '');
+        });
 }
 
 function refreshHighlighted() {

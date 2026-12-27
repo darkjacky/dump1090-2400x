@@ -108,6 +108,7 @@ struct stats {
 
     // total messages:
     uint32_t messages_total;
+    uint32_t messages_duplicate;       // not in messages_total: other receivers' copies of the same transmission
     // .. divided by DF
     uint32_t messages_by_df[32];
 

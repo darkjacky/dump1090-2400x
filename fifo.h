@@ -65,6 +65,7 @@ struct mag_buf {
     double          mean_power;      // Mean of normalized (0..1) power level
     unsigned        dropped;         // (approx) number of dropped samples, if flag MAGBUF_DISCONTINUOUS is set; zero if not discontinuous
 
+    struct fifo    *fifo;            // the queue this buffer belongs to
     struct mag_buf *next;            // linked list forward link
 };
 
@@ -78,22 +79,27 @@ static inline uint16_t *magbuf_sample(struct mag_buf *buf, unsigned n)
     return &buf->data[n * fifo_values_per_sample];
 }
 
-// Create the queue structures. Not threadsafe. Returns true on success.
+// Create a queue; each receiver has its own. Not threadsafe. Returns NULL (and destroys all
+// queues) if out of memory.
 //
 //   buffer_count - the number of buffers to preallocate
 //   buffer_size  - the size of each magnitude buffer, in samples, including overlap
 //   dtype_iq     - 0 is power samples, 1 = IQ samples
 //   overlap      - the number of samples to overlap between adjacent buffers
-bool fifo_create(unsigned buffer_count, unsigned buffer_size, unsigned dtype_iq, unsigned overlap);
+struct fifo *fifo_create(unsigned buffer_count, unsigned buffer_size, unsigned dtype_iq, unsigned overlap);
 
-// Destroy the fifo structures allocated in magbuf_fifo_create. Not threadsafe; ensure all FIFO users
+// Choose the queue for fifo_acquire() and fifo_drain() calls from this thread
+// (default: the first one created)
+void fifo_select(struct fifo *f);
+
+// Destroy all queues made by fifo_create(). Not threadsafe; ensure all FIFO users
 // are done before calling.
 void fifo_destroy();
 
-// Block until the FIFO is empty.
+// Block until this thread's queue is empty.
 void fifo_drain();
 
-// Mark the FIFO as halted. Move any buffers in FIFO to the freelist immediately.
+// Mark all queues as halted. Move any buffers in FIFO to the freelist immediately.
 // Future calls to magbuf_acquire() will immediately return NULL.
 // Future calls to magbuf_produce() will immediately put the produced buffer on the freelist.
 // Future alls to magbuf_consume() will immediately return NULL; if there are
@@ -117,7 +123,7 @@ struct mag_buf *fifo_acquire(uint32_t timeout_ms);
 //   buf->dropped    (if flags & DISCONTINUOUS)
 void fifo_enqueue(struct mag_buf *buf);
 
-// Get a buffer from the tail of the FIFO.
+// Get the oldest buffer of all queues.
 // If the FIFO is halted (or becomes halted), return NULL immediately.
 // If the FIFO is empty, wait for up to "timeout_ms" milliseconds
 //   for more data; return NULL if no data arrives within the timeout.

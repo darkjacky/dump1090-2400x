@@ -1,1 +1,3 @@
 debian/README.librtlsdr
+debian/60-airspy.rules
+README-multi.md

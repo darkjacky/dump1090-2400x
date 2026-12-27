@@ -1,0 +1,4 @@
+# Lets every user, including the one that dump1090-fa runs as, use an Airspy Mini or R2.
+# Copy this to /etc/udev/rules.d/, then run:
+#   udevadm control --reload && udevadm trigger --attr-match=idVendor=1d50
+SUBSYSTEM=="usb", ATTR{idVendor}=="1d50", ATTR{idProduct}=="60a1", MODE="0666"

@@ -66,9 +66,13 @@ static struct {
     uint8_t *bounce_buffer;
     iq_convert_fn converter;
     struct converter_state *converter_state;
-    int *gains;
-    int gain_steps;
-    int current_gain;
+    int gains[64];              // stay valid while the device is closed
+    _Atomic int gain_steps;
+    _Atomic int current_gain;           // step
+    bool reopened;              // not the first time
+    bool gap;                   // the next samples don't follow the previous ones
+    unsigned dropped;           // samples lost since the last buffer
+    uint64_t sampleCounter;
 } RTLSDR;
 
 //
@@ -84,7 +88,6 @@ void rtlsdrInitConfig()
     RTLSDR.bounce_buffer = NULL;
     RTLSDR.converter = NULL;
     RTLSDR.converter_state = NULL;
-    RTLSDR.gains = NULL;
     RTLSDR.gain_steps = 0;
     RTLSDR.current_gain = 0;
 }
@@ -147,6 +150,11 @@ static int find_device_index(char *s)
     }
 
     return -1;
+}
+
+bool rtlsdrPresent()
+{
+    return rtlsdr_get_device_count() > 0 && (!Modes.dev_name || find_device_index(Modes.dev_name) >= 0);
 }
 
 void rtlsdrShowHelp()
@@ -227,19 +235,17 @@ bool rtlsdrOpen(void)
         rtlsdr_set_direct_sampling(RTLSDR.dev, RTLSDR.direct_sampling);
         RTLSDR.gain_steps = 0;
     } else {
-        int *gains;
+        int gains[64];
         int numgains;
 
         numgains = rtlsdr_get_tuner_gains(RTLSDR.dev, NULL);
-        if (numgains <= 0) {
+        if (numgains <= 0 || numgains >= 64) {
             fprintf(stderr, "rtlsdr: error getting tuner gains\n");
             return false;
-            }
+        }
 
-        gains = malloc((numgains + 1) * sizeof(int));
         if (rtlsdr_get_tuner_gains(RTLSDR.dev, gains) != numgains) {
             fprintf(stderr, "rtlsdr: error getting tuner gains\n");
-            free(gains);
             return false;
         }
 
@@ -251,11 +257,15 @@ bool rtlsdrOpen(void)
         // max" gain. :/
         gains[numgains] = gains[numgains-1] + 90; // +9.0dB
 
-        RTLSDR.gain_steps = numgains + 1;
-        RTLSDR.gains = gains;
+        // After a failure, carry on with the gain it had
+        int selected = (RTLSDR.reopened && RTLSDR.gain_steps == numgains + 1 ? RTLSDR.current_gain : -1);
 
-        int selected = -1;
-        if (Modes.gain == MODES_LEGACY_AUTO_GAIN) {
+        memcpy(RTLSDR.gains, gains, (numgains + 1) * sizeof(int));
+        RTLSDR.gain_steps = numgains + 1;
+
+        if (selected >= 0) {
+            // keep it
+        } else if (Modes.gain == MODES_LEGACY_AUTO_GAIN) {
             selected = numgains;
         } else if (Modes.gain == MODES_DEFAULT_GAIN) {
             selected = numgains - 1;
@@ -300,15 +310,21 @@ bool rtlsdrOpen(void)
 
     if (Modes.adaptive_range_target == 0)
         Modes.adaptive_range_target = 30.0;
-    
+
+    if (RTLSDR.reopened) {
+        // Timestamps jump by an hour, so that MLAT clients can't fail to notice that the
+        // clock started anew
+        RTLSDR.sampleCounter += (uint64_t) (3600 * Modes.sample_rate);
+        RTLSDR.gap = true;
+        RTLSDR.dropped = 0;
+    }
+    RTLSDR.reopened = true;
+
     return true;
 }
 
 static void rtlsdrCallback(unsigned char *buf, uint32_t len, void *ctx)
 {
-    static unsigned dropped = 0;
-    static uint64_t sampleCounter = 0;
-
     MODES_NOTUSED(ctx);
 
     sdrMonitor();
@@ -325,24 +341,25 @@ static void rtlsdrCallback(unsigned char *buf, uint32_t len, void *ctx)
     struct mag_buf *outbuf = fifo_acquire(0 /* don't wait */);
     if (!outbuf) {
         // FIFO is full. Drop this block.
-        dropped += samples_read;
-        sampleCounter += samples_read;
+        RTLSDR.dropped += samples_read;
+        RTLSDR.sampleCounter += samples_read;
         return;
     }
 
     outbuf->flags = 0;
 
-    if (dropped) {
+    if (RTLSDR.dropped || RTLSDR.gap) {
         // We previously dropped some samples due to no buffers being available
         outbuf->flags |= MAGBUF_DISCONTINUOUS;
-        outbuf->dropped = dropped;
+        outbuf->dropped = RTLSDR.dropped;
     }
 
-    dropped = 0;
+    RTLSDR.dropped = 0;
+    RTLSDR.gap = false;
 
     // Compute the sample timestamp and system timestamp for the start of the block
-    outbuf->sampleTimestamp = sampleCounter * 12e6 / Modes.sample_rate;
-    sampleCounter += samples_read;
+    outbuf->sampleTimestamp = RTLSDR.sampleCounter * 12e6 / Modes.sample_rate;
+    RTLSDR.sampleCounter += samples_read;
 
     // Get the approx system time for the start of this block
     uint64_t block_duration = 1e3 * samples_read / Modes.sample_rate;
@@ -353,7 +370,7 @@ static void rtlsdrCallback(unsigned char *buf, uint32_t len, void *ctx)
     if (to_convert + outbuf->overlap > outbuf->totalLength) {
         // how did that happen?
         to_convert = outbuf->totalLength - outbuf->overlap;
-        dropped = samples_read - to_convert;
+        RTLSDR.dropped = samples_read - to_convert;
     }
 
 #ifdef USE_BOUNCE_BUFFER
@@ -379,7 +396,7 @@ void rtlsdrRun()
                       /* MODES_RTL_BUFFERS */ 4,
                       MODES_RTL_BUF_SIZE);
     if (!Modes.exit) {
-        fprintf(stderr, "rtlsdr: rtlsdr_read_async returned unexpectedly, probably lost the USB device, bailing out\n");
+        fprintf(stderr, "rtlsdr: rtlsdr_read_async returned unexpectedly, probably lost the USB device\n");
     }
 }
 
@@ -407,9 +424,6 @@ void rtlsdrClose()
 
     free(RTLSDR.bounce_buffer);
     RTLSDR.bounce_buffer = NULL;
-
-    free(RTLSDR.gains);
-    RTLSDR.gains = NULL;
 }
 
 int rtlsdrGetGain()
@@ -424,7 +438,7 @@ int rtlsdrGetMaxGain()
 
 double rtlsdrGetGainDb(int step)
 {
-    if (!RTLSDR.gains)
+    if (RTLSDR.gain_steps <= 0)
         return 0.0;
 
     if (step < 0)
@@ -436,7 +450,7 @@ double rtlsdrGetGainDb(int step)
 
 int rtlsdrSetGain(int step)
 {
-    if (!RTLSDR.gains)
+    if (RTLSDR.gain_steps <= 0 || !RTLSDR.dev)
         return -1;
 
     if (step < 0)

@@ -31,26 +31,52 @@ static pthread_mutex_t fifo_mutex = PTHREAD_MUTEX_INITIALIZER;        // mutex p
 static pthread_cond_t fifo_notempty_cond = PTHREAD_COND_INITIALIZER;  // condition used to signal FIFO-not-empty
 static pthread_cond_t fifo_empty_cond = PTHREAD_COND_INITIALIZER;     // condition used to signal FIFO-empty
 static pthread_cond_t fifo_free_cond = PTHREAD_COND_INITIALIZER;      // condition used to signal freelist-not-empty
-static struct mag_buf *fifo_head;          // head of queued buffers awaiting demodulation
-static struct mag_buf *fifo_tail;          // tail of queued buffers awaiting demodulation
-static struct mag_buf *fifo_freelist;      // freelist of preallocated buffers
-static bool fifo_halted;                   // true if queue has been halted
 
-static unsigned overlap_length;     // desired overlap size in samples (size of overlap_buffer)
-static uint16_t *overlap_buffer;    // buffer used to save overlapping data
-static unsigned datatype_iq;     // 0 is power samples, 1 = IQ samples
+// One queue per receiver. Producers use the queue that fifo_select() chose for their thread,
+// the demodulator takes buffers from all of them
+struct fifo {
+    struct mag_buf *head;           // head of queued buffers awaiting demodulation
+    struct mag_buf *tail;           // tail of queued buffers awaiting demodulation
+    struct mag_buf *freelist;       // freelist of preallocated buffers
+    unsigned overlap_length;        // desired overlap size in samples (size of overlap_buffer)
+    uint16_t *overlap_buffer;       // buffer used to save overlapping data
+    struct fifo *next;              // next receiver's queue
+};
+
+static struct fifo *fifos;          // all queues, in order of creation
+static __thread struct fifo *selected;
+static bool fifo_halted;            // true if the queues have been halted
 unsigned fifo_values_per_sample = 1;
 
+static inline struct fifo *fifo_current()
+{
+    return selected ? selected : fifos;
+}
+
+void fifo_select(struct fifo *f)
+{
+    selected = f;
+}
 
 // Create the queue structures. Not threadsafe.
-bool fifo_create(unsigned buffer_count, unsigned buffer_size, unsigned dtype_iq, unsigned overlap)
+struct fifo *fifo_create(unsigned buffer_count, unsigned buffer_size, unsigned dtype_iq, unsigned overlap)
 {
-    unsigned esize = dtype_iq?2:1;
+    const unsigned esize = dtype_iq ? 2 : 1;
     fifo_values_per_sample = esize;
-    if (!(overlap_buffer = calloc(overlap, sizeof(overlap_buffer[0])*esize)))
+
+    struct fifo *f = calloc(1, sizeof(*f));
+    if (!f)
+        return NULL;
+
+    struct fifo **last = &fifos;
+    while (*last)
+        last = &(*last)->next;
+    *last = f;
+
+    if (!(f->overlap_buffer = calloc(overlap, sizeof(f->overlap_buffer[0]) * esize)))
         goto nomem;
 
-    overlap_length = overlap;
+    f->overlap_length = overlap;
 
     for (unsigned i = 0; i < buffer_count; ++i) {
         struct mag_buf *newbuf;
@@ -64,16 +90,16 @@ bool fifo_create(unsigned buffer_count, unsigned buffer_size, unsigned dtype_iq,
         }
 
         newbuf->totalLength = buffer_size;
-        newbuf->next = fifo_freelist;
-        datatype_iq = dtype_iq;
-        fifo_freelist = newbuf;
+        newbuf->fifo = f;
+        newbuf->next = f->freelist;
+        f->freelist = newbuf;
     }
 
-    return true;
+    return f;
 
  nomem:
     fifo_destroy();
-    return false;
+    return NULL;
 }
 
 static void free_buffer_list(struct mag_buf *head)
@@ -88,20 +114,21 @@ static void free_buffer_list(struct mag_buf *head)
 
 void fifo_destroy()
 {
-    free_buffer_list(fifo_head);
-    fifo_head = fifo_tail = NULL;
-
-    free_buffer_list(fifo_freelist);
-    fifo_freelist = NULL;
-
-    free(overlap_buffer);
-    overlap_buffer = NULL;
+    while (fifos) {
+        struct fifo *f = fifos;
+        fifos = f->next;
+        free_buffer_list(f->head);
+        free_buffer_list(f->freelist);
+        free(f->overlap_buffer);
+        free(f);
+    }
 }
 
 void fifo_drain()
 {
+    struct fifo *f = fifo_current();
     pthread_mutex_lock(&fifo_mutex);
-    while (fifo_head && !fifo_halted) {
+    while (f->head && !fifo_halted) {
         pthread_cond_wait(&fifo_empty_cond, &fifo_mutex);
     }
     pthread_mutex_unlock(&fifo_mutex);
@@ -112,15 +139,17 @@ void fifo_halt()
     pthread_mutex_lock(&fifo_mutex);
 
     // Drain all enqueued buffers to the freelist
-    while (fifo_head) {
-        struct mag_buf *freebuf = fifo_head;
-        fifo_head = freebuf->next;
+    for (struct fifo *f = fifos; f; f = f->next) {
+        while (f->head) {
+            struct mag_buf *freebuf = f->head;
+            f->head = freebuf->next;
 
-        freebuf->next = fifo_freelist;
-        fifo_freelist = freebuf;
+            freebuf->next = f->freelist;
+            f->freelist = freebuf;
+        }
+        f->tail = NULL;
     }
 
-    fifo_tail = NULL;
     fifo_halted = true;
 
     // wake all waiters
@@ -132,6 +161,7 @@ void fifo_halt()
 
 struct mag_buf *fifo_acquire(uint32_t timeout_ms)
 {
+    struct fifo *f = fifo_current();
     struct timespec deadline;
     if (timeout_ms)
         get_deadline(timeout_ms, &deadline);
@@ -139,7 +169,7 @@ struct mag_buf *fifo_acquire(uint32_t timeout_ms)
     pthread_mutex_lock(&fifo_mutex);
 
     struct mag_buf *result = NULL;
-    while (!fifo_halted && !fifo_freelist) {
+    while (!fifo_halted && !f->freelist) {
         if (!timeout_ms) {
             // Non-blocking
             goto done;
@@ -157,10 +187,10 @@ struct mag_buf *fifo_acquire(uint32_t timeout_ms)
     }
 
     if (!fifo_halted) {
-        result = fifo_freelist;
-        fifo_freelist = result->next;
+        result = f->freelist;
+        f->freelist = result->next;
 
-        result->overlap = overlap_length;
+        result->overlap = f->overlap_length;
         result->validLength = result->overlap;
         result->sampleTimestamp = 0;
         result->sysTimestamp = 0;
@@ -178,42 +208,54 @@ struct mag_buf *fifo_acquire(uint32_t timeout_ms)
 
 void fifo_enqueue(struct mag_buf *buf)
 {
+    struct fifo *f = buf->fifo;
     assert(buf->validLength <= buf->totalLength);
-    assert(buf->validLength >= overlap_length);
+    assert(buf->validLength >= f->overlap_length);
 
     pthread_mutex_lock(&fifo_mutex);
-    unsigned esize = datatype_iq?2:1;
 
     if (fifo_halted) {
         // Shutting down, just return the buffer to the freelist.
-        buf->next = fifo_freelist;
-        fifo_freelist = buf;
+        buf->next = f->freelist;
+        f->freelist = buf;
         goto done;
     }
 
     // Populate the overlap region
+    const size_t overlap_bytes = f->overlap_length * fifo_values_per_sample * sizeof(buf->data[0]);
     if (buf->flags & MAGBUF_DISCONTINUOUS) {
         // This buffer is discontinuous to the previous, so the overlap region is not valid; zero it out
-        memset(buf->data, 0, overlap_length * esize * sizeof(buf->data[0]));
+        memset(buf->data, 0, overlap_bytes);
     } else {
-        memcpy(buf->data, overlap_buffer, overlap_length * esize * sizeof(buf->data[0]));
+        memcpy(buf->data, f->overlap_buffer, overlap_bytes);
     }
 
     // Save the tail of the buffer for next time
-    memcpy(overlap_buffer, &buf->data[(buf->validLength - overlap_length) * esize], overlap_length * esize * sizeof(overlap_buffer[0]));
+    memcpy(f->overlap_buffer, magbuf_sample(buf, buf->validLength - f->overlap_length), overlap_bytes);
 
     // enqueue and tell the main thread
     buf->next = NULL;
-    if (!fifo_head) {
-        fifo_head = fifo_tail = buf;
+    if (!f->head) {
+        f->head = f->tail = buf;
         pthread_cond_signal(&fifo_notempty_cond);
     } else {
-        fifo_tail->next = buf;
-        fifo_tail = buf;
+        f->tail->next = buf;
+        f->tail = buf;
     }
 
  done:
     pthread_mutex_unlock(&fifo_mutex);
+}
+
+// The queue whose first buffer is the oldest, or NULL if they're all empty
+static struct fifo *fifo_oldest()
+{
+    struct fifo *best = NULL;
+    for (struct fifo *f = fifos; f; f = f->next) {
+        if (f->head && (!best || f->head->sysTimestamp < best->head->sysTimestamp))
+            best = f;
+    }
+    return best;
 }
 
 struct mag_buf *fifo_dequeue(uint32_t timeout_ms)
@@ -225,7 +267,8 @@ struct mag_buf *fifo_dequeue(uint32_t timeout_ms)
     pthread_mutex_lock(&fifo_mutex);
 
     struct mag_buf *result = NULL;
-    while (!fifo_head && !fifo_halted) {
+    struct fifo *f;
+    while (!(f = fifo_oldest()) && !fifo_halted) {
         if (!timeout_ms) {
             // Non-blocking
             goto done;
@@ -243,11 +286,11 @@ struct mag_buf *fifo_dequeue(uint32_t timeout_ms)
     }
 
     if (!fifo_halted) {
-        result = fifo_head;
-        fifo_head = result->next;
+        result = f->head;
+        f->head = result->next;
         result->next = NULL;
-        if (!fifo_head) {
-            fifo_tail = NULL;
+        if (!f->head) {
+            f->tail = NULL;
             pthread_cond_broadcast(&fifo_empty_cond);
         }
     }
@@ -259,10 +302,11 @@ struct mag_buf *fifo_dequeue(uint32_t timeout_ms)
 
 void fifo_release(struct mag_buf *buf)
 {
+    struct fifo *f = buf->fifo;
     pthread_mutex_lock(&fifo_mutex);
-    if (!fifo_freelist)
-        pthread_cond_signal(&fifo_free_cond);
-    buf->next = fifo_freelist;
-    fifo_freelist = buf;
+    if (!f->freelist)
+        pthread_cond_broadcast(&fifo_free_cond);    // the waiters may use different queues
+    buf->next = f->freelist;
+    f->freelist = buf;
     pthread_mutex_unlock(&fifo_mutex);
 }

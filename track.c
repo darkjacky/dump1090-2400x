@@ -959,12 +959,19 @@ struct aircraft *trackUpdateFromMessage(struct modesMessage *mm)
         Modes.aircrafts = a;
     }
 
-    if (mm->signalLevel > 0) {
+    // Levels from different radios can't be compared, so use the main radio's as long as it hears
+    // this aircraft
+    const bool main_radio = mm->receiver == 0;
+    if (main_radio)
+        a->seen_main = messageNow();
+    if (mm->signalLevel > 0 && (main_radio || messageNow() - a->seen_main > 30000)) {
         a->signalLevel[a->signalNext] = mm->signalLevel;
         a->signalNext = (a->signalNext + 1) & 7;
     }
     a->seen      = messageNow();
     a->messages++;
+    if (mm->duplicate)
+        a->duplicates++;
 
     // count reliable messages we receive; use them as a metric to
     // decide when this is a real aircraft, not noise

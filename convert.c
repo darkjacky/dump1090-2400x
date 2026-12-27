@@ -32,6 +32,7 @@
 
 struct converter_state {
     int32_t dc_offset[2];       // DC filter state (I, Q): running mean << 12
+    struct airspy_state *airspy;
 };
 
 static void convert_iq_uc8(void *iq_data,
@@ -68,6 +69,25 @@ static void convert_iq_sc16q11(void *iq_data,
     const sc16_t *in = (const sc16_t *) iq_data;
 
     starch_iqdata_conv_sc16q11(in, mag_data, nsamples, state->dc_offset, state->dc_offset, out_mean_level, out_mean_power);
+}
+
+// Airspy: 5 real samples at 12 MS/s per sample
+static void convert_iq_airspy(void *iq_data,
+                              uint16_t *mag_data,
+                              unsigned nsamples,
+                              struct converter_state *state,
+                              double *out_mean_level,
+                              double *out_mean_power)
+{
+    // The I/Q goes straight into the FIFO buffer; the DC filter then works in place. The
+    // first call gives fewer samples, as the filter needs some to start with
+    int16_t *out = (int16_t *) mag_data;
+    const unsigned got = airspyConvert(state->airspy, (const uint16_t *) iq_data, 5 * nsamples, out), pad = nsamples - got;
+    if (pad) {
+        memmove(out + 2 * pad, out, 2 * got * sizeof(*out));
+        memset(out, 0, 2 * pad * sizeof(*out));
+    }
+    starch_iqdata_conv_sc16q11((const sc16_t *) mag_data, mag_data, nsamples, state->dc_offset, state->dc_offset, out_mean_level, out_mean_power);
 }
 
 #endif /* DEMOD_2400X */
@@ -155,6 +175,10 @@ iq_convert_fn init_converter(input_format_t format,
             return convert_iq_sc16;
         case INPUT_SC16Q11:
             return convert_iq_sc16q11;
+        case INPUT_AIRSPY:
+            if ((*out_state)->airspy || ((*out_state)->airspy = airspyInit(12)))
+                return convert_iq_airspy;
+            // fall through
         default:
             fprintf(stderr, "no suitable converter for format=%u\n", (unsigned) format);
             free(*out_state);
@@ -182,7 +206,9 @@ iq_convert_fn init_converter(input_format_t format,
 void cleanup_converter(struct converter_state *state)
 {
 #ifdef DEMOD_2400X
-    free(state);        // NULL with the stock converters
+    if (state)          // NULL with the stock converters
+        airspyFree(state->airspy);
+    free(state);
 #else
     MODES_NOTUSED(state);
 #endif

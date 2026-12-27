@@ -190,7 +190,7 @@ void interactiveShowData(void) {
             char strFl[7]     = " ";
             char strTt[5]     = " ";
             char strGs[5]     = " ";
-            int msgs  = a->messages;
+            int msgs  = a->messages - a->duplicates;
 
             a->callsign_matched = 1;
             valid++;

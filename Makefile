@@ -10,6 +10,9 @@ DUMP1090_CPPFLAGS += -DDEMOD_2400X -DUSE_MAGNITUDE -DDEMOD_2400X_COHERENT
 LIBS = -lpthread -lm
 SDR_OBJ = cpu.o sdr.o fifo.o sdr_ifile.o dsp/helpers/tables.o
 
+# The Airspy library is only needed when running; use AIRSPY=no to leave out support
+AIRSPY ?= yes
+
 # Try to autodetect available libraries via pkg-config if no explicit setting was used
 PKGCONFIG=$(shell pkg-config --version >/dev/null 2>&1 && echo "yes" || echo "no")
 ifeq ($(PKGCONFIG), yes)
@@ -128,6 +131,12 @@ ifeq ($(RTLSDR), yes)
   endif
 endif
 
+ifeq ($(AIRSPY), yes)
+  SDR_OBJ += sdr_airspy.o
+  DUMP1090_CPPFLAGS += -DENABLE_AIRSPY
+  LIBS_SDR += -ldl
+endif
+
 ifeq ($(BLADERF), yes)
   SDR_OBJ += sdr_bladerf.o
   DUMP1090_CPPFLAGS += -DENABLE_BLADERF
@@ -198,6 +207,7 @@ showconfig:
 	@echo "  Architecture:     $(ARCH)" >&2
 	@echo "  DSP mix:          $(STARCH_MIX)" >&2
 	@echo "  RTLSDR support:   $(RTLSDR)" >&2
+	@echo "  Airspy support:   $(AIRSPY)" >&2
 	@echo "  BladeRF support:  $(BLADERF)" >&2
 	@echo "  HackRF support:   $(HACKRF)" >&2
 	@echo "  LimeSDR support:  $(LIMESDR)" >&2
@@ -206,13 +216,13 @@ showconfig:
 %.o: %.c *.h
 	$(CC) $(ALL_CCFLAGS) -c $< -o $@
 
-dump1090: dump1090.o anet.o interactive.o mode_ac.o mode_s.o comm_b.o net_io.o crc.o demod_2400.o demod_2400x.o demod_2400x_coherent.o stats.o cpr.o icao_filter.o track.o util.o convert.o ais_charset.o adaptive.o $(SDR_OBJ) $(COMPAT) $(STARCH_OBJS)
+dump1090: dump1090.o anet.o interactive.o mode_ac.o mode_s.o comm_b.o net_io.o crc.o demod_2400.o demod_2400x.o demod_2400x_coherent.o stats.o cpr.o icao_filter.o track.o dedup.o util.o convert.o airspy.o ais_charset.o adaptive.o $(SDR_OBJ) $(COMPAT) $(STARCH_OBJS)
 	$(CC) -g -o $@ $^ $(LDFLAGS) $(LIBS) $(LIBS_SDR) $(LIBS_CURSES)
 
-view1090: view1090.o anet.o interactive.o mode_ac.o mode_s.o comm_b.o net_io.o crc.o stats.o cpr.o icao_filter.o track.o util.o ais_charset.o sdr_stub.o $(COMPAT)
+view1090: view1090.o anet.o interactive.o mode_ac.o mode_s.o comm_b.o net_io.o crc.o stats.o cpr.o icao_filter.o track.o dedup.o util.o ais_charset.o sdr_stub.o $(COMPAT)
 	$(CC) -g -o $@ $^ $(LDFLAGS) $(LIBS) $(LIBS_CURSES)
 
-faup1090: faup1090.o anet.o mode_ac.o mode_s.o comm_b.o net_io.o crc.o stats.o cpr.o icao_filter.o track.o util.o ais_charset.o sdr_stub.o $(COMPAT)
+faup1090: faup1090.o anet.o mode_ac.o mode_s.o comm_b.o net_io.o crc.o stats.o cpr.o icao_filter.o track.o dedup.o util.o ais_charset.o sdr_stub.o $(COMPAT)
 	$(CC) -g -o $@ $^ $(LDFLAGS) $(LIBS)
 
 starch-benchmark: cpu.o dsp/helpers/tables.o $(STARCH_OBJS) $(STARCH_BENCHMARK_OBJ)

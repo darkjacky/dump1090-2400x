@@ -42,11 +42,6 @@ bool sdrOpen()
     return false;
 }
 
-void sdrRun()
-{
-    /* nothing */
-}
-
 void sdrStop()
 {
     /* nothing */
@@ -89,4 +84,30 @@ int sdrSetGain(int step)
     return -1;
 }
 
+// view1090 and faup1090 have no radios
 
+unsigned sdrCount()
+{
+    return 0;
+}
+
+void sdrGetInfo(unsigned index, struct sdr_info *info)
+{
+    MODES_NOTUSED(index);
+    memset(info, 0, sizeof(*info));
+    info->name = "none";
+}
+
+static uint64_t remote_messages;
+
+bool sdrCountMessage(struct modesMessage *mm)
+{
+    MODES_NOTUSED(mm);
+    ++remote_messages;
+    return true;
+}
+
+uint64_t sdrRemoteMessages()
+{
+    return remote_messages;
+}

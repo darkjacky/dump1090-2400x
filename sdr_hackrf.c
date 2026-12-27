@@ -210,10 +210,14 @@ bool hackRFOpen()
     return true;
 }
 
+static struct sdr_radio *hackrf_radio;
+
 static int handle_hackrf_samples(hackrf_transfer *transfer)
 {
     static unsigned dropped = 0;
     static uint64_t sampleCounter = 0;
+
+    sdrSetThread(hackrf_radio);     // this is libhackrf's thread
 
     sdrMonitor();
 
@@ -281,13 +285,13 @@ void hackRFRun()
         return;
     }
 
+    hackrf_radio = sdrCurrent();
     int status = hackrf_start_rx(HackRF.device, &handle_hackrf_samples, NULL);
 
     if (status != 0) { 
         fprintf(stderr, "hackrf_start_rx failed\n");
-        hackrf_close(HackRF.device); 
-        hackrf_exit(); 
-        exit (1); 
+        hackRFClose();
+        return;
     }
 
     // hackrf_start_rx does not block so we need to wait until the streaming is finished

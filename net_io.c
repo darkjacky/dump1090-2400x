@@ -1245,7 +1245,6 @@ static int decodeBinMessage(struct client *c, char *p) {
     unsigned char msg[MODES_LONG_MSG_BYTES + 7];
     static struct modesMessage zeroMessage;
     struct modesMessage mm;
-    MODES_NOTUSED(c);
     memset(&mm, 0, sizeof(mm));
 
     ch = *p++; /// Get the message type
@@ -1281,6 +1280,7 @@ static int decodeBinMessage(struct client *c, char *p) {
         // Mark messages received over the internet as remote so that we don't try to
         // pass them off as being received by this instance when forwarding them
         mm.remote      =    1;
+        mm.receiver    =    SDR_MAX_RADIOS + (unsigned) c->fd;
 
         // Grab the timestamp (big endian format)
         mm.timestampMsg = 0;
@@ -1388,12 +1388,12 @@ static int decodeHexMessage(struct client *c, char *hex) {
     struct modesMessage mm;
     static struct modesMessage zeroMessage;
 
-    MODES_NOTUSED(c);
     mm = zeroMessage;
 
     // Mark messages received over the internet as remote so that we don't try to
     // pass them off as being received by this instance when forwarding them
     mm.remote      =    1;
+    mm.receiver    =    SDR_MAX_RADIOS + (unsigned) c->fd;
     mm.signalLevel =    0;
 
     // Remove spaces on the left and on the right
@@ -1729,6 +1729,41 @@ static const char *hazard_enum_string(hazard_t hazard)
     }
 }
 
+// Messages per source, and whether it works: the radios, and "beast" for everything that
+// comes in over the network
+static char *appendSources(char *p, char *end, bool details)
+{
+    const unsigned count = sdrCount();
+    for (unsigned i = 0; i < count; ++i) {
+        struct sdr_info info;
+        sdrGetInfo(i, &info);
+        p = safe_snprintf(p, end, "%s{\"name\":\"%s\",\"messages\":%llu,\"status\":\"%s\"",
+                          i ? "," : "", info.name, (unsigned long long) info.messages, info.ok ? "ok" : "error");
+        if (!info.ok)
+            p = safe_snprintf(p, end, ",\"error\":\"%s\"", info.error);
+        if (details) {
+            p = safe_snprintf(p, end, ",\"samples_processed\":%llu,\"samples_dropped\":%llu,\"accepted\":[%u,%u,%u]",
+                              (unsigned long long) info.samples_processed, (unsigned long long) info.samples_dropped,
+                              info.accepted[0], info.accepted[1], info.accepted[2]);
+            if (info.gain >= 0)
+                p = safe_snprintf(p, end, ",\"gain\":%.1f", info.gain);
+            if (info.noise < 0)
+                p = safe_snprintf(p, end, ",\"noise\":%.1f", info.noise);
+        }
+        p = safe_snprintf(p, end, "}");
+    }
+
+    bool connected = false;
+    for (const struct client *c = Modes.clients; c; c = c->next) {
+        if (c->service && (c->service->read_handler == decodeBinMessage || c->service->read_handler == decodeHexMessage))
+            connected = true;
+    }
+    if (connected || sdrRemoteMessages())
+        p = safe_snprintf(p, end, "%s{\"name\":\"beast\",\"messages\":%llu,\"status\":\"%s\"}",
+                          count ? "," : "", (unsigned long long) sdrRemoteMessages(), connected ? "ok" : "disconnected");
+    return p;
+}
+
 char *generateAircraftJson(const char *url_path, int *len) {
     uint64_t now = mstime();
     struct aircraft *a;
@@ -1744,9 +1779,11 @@ char *generateAircraftJson(const char *url_path, int *len) {
     p = safe_snprintf(p, end,
                        "{ \"now\" : %.1f,\n"
                        "  \"messages\" : %u,\n"
-                       "  \"aircraft\" : [",
+                       "  \"sources\" : [",
                        now / 1000.0,
                        Modes.stats_current.messages_total + Modes.stats_alltime.messages_total);
+    p = appendSources(p, end, false);
+    p = safe_snprintf(p, end, "],\n  \"aircraft\" : [");
 
     for (a = Modes.aircrafts; a; a = a->next) {
         if (!a->reliable) {
@@ -1855,7 +1892,7 @@ char *generateAircraftJson(const char *url_path, int *len) {
         p = append_flags(p, end, a, SOURCE_TISB);
 
         p = safe_snprintf(p, end, ",\"messages\":%ld,\"seen\":%.1f,\"rssi\":%.1f}",
-                      a->messages, (now - a->seen)/1000.0,
+                      a->messages - a->duplicates, (now - a->seen)/1000.0,
                       10 * log10((a->signalLevel[0] + a->signalLevel[1] + a->signalLevel[2] + a->signalLevel[3] +
                                   a->signalLevel[4] + a->signalLevel[5] + a->signalLevel[6] + a->signalLevel[7] + 1e-5) / 8));
 
@@ -1903,7 +1940,7 @@ static char * appendStatsJson(char *p,
                            st->demod_rejected_bad,
                            st->demod_rejected_unknown_icao);
 
-        for (i=0; i <= (Modes.nfix_crc && Modes.weak_bits ? MODES_MAX_BITERRORS : Modes.nfix_crc); ++i) {
+        for (i=0; i <= (Modes.decoder.nfix_crc && Modes.weak_bits ? MODES_MAX_BITERRORS : Modes.decoder.nfix_crc); ++i) {
             if (i == 0) p = safe_snprintf(p, end, ",\"accepted\":[%u", st->demod_accepted[i]);
             else p = safe_snprintf(p, end, ",%u", st->demod_accepted[i]);
         }
@@ -1939,7 +1976,7 @@ static char * appendStatsJson(char *p,
                            st->remote_rejected_bad,
                            st->remote_rejected_unknown_icao);
 
-        for (i=0; i <= Modes.nfix_crc; ++i) {
+        for (i=0; i <= Modes.decoder.nfix_crc; ++i) {
             if (i == 0) p = safe_snprintf(p, end, ",\"accepted\":[%u", st->remote_accepted[i]);
             else p = safe_snprintf(p, end, ",%u", st->remote_accepted[i]);
         }
@@ -1971,7 +2008,8 @@ static char * appendStatsJson(char *p,
                       ",\"tracks\":{\"all\":%u"
                       ",\"single_message\":%u"
                       ",\"unreliable\":%u}"
-                      ",\"messages\":%u",
+                      ",\"messages\":%u"
+                      ",\"messages_duplicate\":%u",
                       st->cpr_surface,
                       st->cpr_airborne,
                       st->cpr_global_ok,
@@ -1993,7 +2031,8 @@ static char * appendStatsJson(char *p,
                       st->unique_aircraft,
                       st->single_message_aircraft,
                       st->unreliable_aircraft,
-                      st->messages_total);
+                      st->messages_total,
+                      st->messages_duplicate);
 
     for (i = 0; i < 32; ++i) {
         if (i == 0)
@@ -2064,7 +2103,9 @@ char *generateStatsJson(const char *url_path, int *len) {
     p = safe_snprintf(p, end, ",\n");
 
     p = appendStatsJson(p, end, &Modes.stats_alltime, "total");
-    p = safe_snprintf(p, end, "\n}\n");
+    p = safe_snprintf(p, end, ",\n\"sources\":[");
+    p = appendSources(p, end, true);
+    p = safe_snprintf(p, end, "]\n}\n");
 
     int used = p - buf;
     if (p >= end) {

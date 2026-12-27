@@ -23,15 +23,71 @@
 
 // Common interface to different SDR inputs.
 
+//
+// Several radios can work at the same time ("--device-type rtlsdr,airspy"). Each has a thread
+// and a queue of its own, and the main thread demodulates the samples of all of them. If one
+// fails the others carry on, while its thread tries to get it working again.
+//
+// Many functions are about "the current radio". For a radio's own thread that is always that
+// radio. For the main thread it's the main radio, except between sdrBeginBuffer() and
+// sdrEndBuffer().
+//
+// The main radio is the first one of --device-type, and the only one whose messages have
+// timestamps: clocks of different radios have nothing to do with each other, and MLAT needs one
+// clock. Adaptive gain, Mode A/C and the "local" part of the statistics are also about it.
+
+#define SDR_MAX_RADIOS 4
+
+struct sdr_radio;
+struct mag_buf;
+struct modesMessage;
+
+struct sdr_info {
+    const char *name;
+    bool ok;
+    const char *error;              // what is wrong, if !ok
+    uint64_t messages;              // since the start, including those that other receivers also got
+    double gain;                    // dB, or for an Airspy its gain setting; -1 if not known
+    double noise;                   // dBFS; 0 if not known
+    uint64_t samples_processed, samples_dropped;
+    unsigned accepted[3];           // messages by number of repaired bits
+};
+
 void sdrInitConfig();
 void sdrShowHelp();
 bool sdrHandleOption(int argc, char **argv, int *jptr);
+
+// Open the radios and make their queues. A radio that can't be opened doesn't count as an error:
+// it's tried again later. Returns false if there's no point in continuing
 bool sdrOpen();
-void sdrRun();
-void sdrStop();
+void sdrStart();                    // start the threads
+void sdrStop();                     // stop them. Returns when they have
 void sdrClose();
 
-// Gain control
+// Main thread: around the processing of a buffer
+struct sdr_radio *sdrBeginBuffer(struct mag_buf *buf);
+void sdrEndBuffer();
+void sdrWatch();                    // call often: notices radios that stopped sending samples
+
+// Main thread: count a message, from any source. Returns false if it's not to be used
+bool sdrCountMessage(struct modesMessage *mm);
+uint64_t sdrRemoteMessages();       // from the network
+
+unsigned sdrCount();                // number of radios
+void sdrGetInfo(unsigned index, struct sdr_info *info);
+
+struct sdr_radio *sdrCurrent();
+struct sdr_radio *sdrMain();
+const char *sdrCurrentName();
+unsigned sdrCurrentIndex();         // 0 .. SDR_MAX_RADIOS - 1; the main radio is 0
+bool sdrMainWasOpened();            // has the main radio worked at all, so that its gains are known?
+bool sdrIsLive();                   // samples from a radio, not a file
+unsigned sdrQueueLength();          // buffers in the current radio's queue
+
+// Drivers whose samples arrive on another thread than run()'s: call this from there first
+void sdrSetThread(struct sdr_radio *radio);
+
+// Gain control of the current radio
 int sdrGetGain();              // return current gain step 0..N, or -1 if gain control is not supported
 int sdrGetMaxGain();           // return maximum gain step, or -1 if gain control is not supported
 double sdrGetGainDb(int step); // return gain in dB for the given gain step, or 0.0 if gain control is not supported

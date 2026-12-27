@@ -58,9 +58,8 @@ struct _Modes Modes;
 // ============================= Utility functions ==========================
 //
 
-static void log_with_timestamp(const char *format, ...) __attribute__((format (printf, 1, 2) ));
 
-static void log_with_timestamp(const char *format, ...)
+void log_with_timestamp(const char *format, ...)
 {
     char timebuf[128];
     char msg[1024];
@@ -119,6 +118,7 @@ static void modesInitConfig(void) {
 #ifdef DEMOD_2400X_COHERENT
     Modes.coherent                = 1;
     Modes.weak_bits               = 1;
+    Modes.dedup                   = 1;
 #endif
     Modes.interactive_display_ttl = MODES_INTERACTIVE_DISPLAY_TTL;
     // Default TTL is 60s; width must match so the Ti column pads correctly for values >= 10
@@ -173,13 +173,6 @@ static void modesInit(void) {
         exit(1);
     }
 
-    // The DEMOD_2400X demodulator takes I/Q samples, the stock one magnitudes
-    if (!fifo_create(Modes.demod_2400x ? MODES_MAG_BUFFERS_2400X : MODES_MAG_BUFFERS, MODES_MAG_BUF_SAMPLES + Modes.trailing_samples,
-                     Modes.demod_2400x ? 1 : 0, Modes.trailing_samples)) {
-        fprintf(stderr, "Out of memory allocating FIFO\n");
-        exit(1);
-    }
-
     // Validate the users Lat/Lon home location inputs
     if ( (Modes.fUserLat >   90.0)  // Latitude must be -90 to +90
       || (Modes.fUserLat <  -90.0)  // and
@@ -214,7 +207,7 @@ static void modesInit(void) {
     }
 
     // Prepare error correction tables
-    modesChecksumInit(Modes.nfix_crc);
+    modesChecksumInit(Modes.decoder.nfix_crc);
     icaoFilterInit();
     modeACInit();
 
@@ -222,37 +215,6 @@ static void modesInit(void) {
         icaoFilterAdd(Modes.show_only);
 }
 
-//
-//=========================================================================
-//
-// We use a thread reading data in background, while the main thread
-// handles decoding and visualization of data to the user.
-//
-// The reading thread calls the RTLSDR API to read data asynchronously, and
-// uses a callback to populate the data buffer.
-//
-// A Mutex is used to avoid races with the decoding thread.
-//
-
-//
-//=========================================================================
-//
-// We read data using a thread, so the main thread only handles decoding
-// without caring about data acquisition
-//
-
-static void *readerThreadEntryPoint(void *arg)
-{
-    MODES_NOTUSED(arg);
-
-    sdrRun();
-
-    if (!Modes.exit)
-        Modes.exit = 2; // unexpected exit
-
-    fifo_halt(); // wakes the main thread, if it's still waiting
-    return NULL;
-}
 //
 // ============================== Snip mode =================================
 //
@@ -404,6 +366,7 @@ static void showHelp(void)
 "--net                    Enable networking with default ports unless overridden\n"
 "--no-modeac-auto         Don't enable Mode A/C if requested by a net connection\n"
 "--net-only               Enable just networking, no RTL device or file used\n"
+"--no-dedup               Count messages that several receivers heard once for each receiver\n"
 "--net-bind-address <ip>  IP address to bind to (use 127.0.0.1 for private)\n"
 "--net-ri-port <ports>    TCP raw input listen ports  (default: 30001)\n"
 "--net-ro-port <ports>    TCP raw output listen ports (default: 30002)\n"
@@ -617,30 +580,32 @@ static void applyNetDefaults()
 // of its samples) less its own length, in buffer lengths, is about the number queued
 // behind it. Live input only: a file is read only as fast as it is demodulated, so its
 // FIFO is always full but never drops samples, and a test must not fall back. On a
-// switch, sets MAGBUF_DISCONTINUOUS in *flags for the demodulator taking over
+// switch, sets MAGBUF_DISCONTINUOUS in *flags for the demodulator taking over.
+// With several radios, each has its own queue and falls back on its own
 static bool demodBehind(const struct mag_buf *buf, mag_buf_flags *flags)
 {
-    static bool behind;
+    static bool all_behind[SDR_MAX_RADIOS];
+    bool *behind = &all_behind[sdrCurrentIndex()];
 
 #ifndef DEMOD_FALLBACK_TEST
-    if (Modes.sdr_type == SDR_IFILE)
+    if (!sdrIsLive())
         return false;
 #endif
     const double len_ms = (buf->validLength - buf->overlap) * 1000.0 / Modes.sample_rate;
     if (len_ms <= 0)
-        return behind;
+        return *behind;
     const double queued = ((double) mstime() - (double) buf->sysTimestamp - len_ms) / len_ms;
-    if (!behind && 3 * queued >= 2 * MODES_MAG_BUFFERS_2400X) {
-        behind = true;
-        log_with_timestamp("DEMOD_2400X can't keep up (%.0f buffers queued): stock demodulator until it catches up", queued);
-    } else if (behind && 3 * queued <= MODES_MAG_BUFFERS_2400X) {
-        behind = false;
-        log_with_timestamp("DEMOD_2400X caught up, back from the stock demodulator");
+    if (!*behind && 3 * queued >= 2 * sdrQueueLength()) {
+        *behind = true;
+        log_with_timestamp("%s: DEMOD_2400X can't keep up (%.0f buffers queued): stock demodulator until it catches up", sdrCurrentName(), queued);
+    } else if (*behind && 3 * queued <= sdrQueueLength()) {
+        *behind = false;
+        log_with_timestamp("%s: DEMOD_2400X caught up, back from the stock demodulator", sdrCurrentName());
     } else {
-        return behind;
+        return *behind;
     }
     *flags |= MAGBUF_DISCONTINUOUS;
-    return behind;
+    return *behind;
 }
 #endif
 
@@ -673,14 +638,14 @@ int main(int argc, char **argv) {
         } else if (!strcmp(argv[j],"--measure-noise")) {
             // Ignored
         } else if (!strcmp(argv[j],"--fix")) {
-            if (Modes.nfix_crc < 1)
-                Modes.nfix_crc = 1;
+            if (Modes.decoder.nfix_crc < 1)
+                Modes.decoder.nfix_crc = 1;
         } else if (!strcmp(argv[j],"--fix-2bit")) {
-            Modes.nfix_crc = 2;
+            Modes.decoder.nfix_crc = 2;
         } else if (!strcmp(argv[j],"--enable-df24")) {
             Modes.enable_df24 = 1;
         } else if (!strcmp(argv[j],"--no-fix")) {
-            Modes.nfix_crc = 0;
+            Modes.decoder.nfix_crc = 0;
         } else if (!strcmp(argv[j],"--no-fix-df")) {
             Modes.fix_df = 0;
 #ifdef DEMOD_2400X
@@ -692,6 +657,8 @@ int main(int argc, char **argv) {
             Modes.coherent = 0;
         } else if (!strcmp(argv[j],"--no-weak-bits")) {
             Modes.weak_bits = 0;
+        } else if (!strcmp(argv[j],"--no-dedup")) {
+            Modes.dedup = 0;
 #endif
         } else if (!strcmp(argv[j],"--no-crc-check")) {
             fprintf(stderr, "warning: --no-crc-check no longer supported, option ignored (please raise an issue on github if you have a usecase that needs this)\n");
@@ -888,8 +855,8 @@ int main(int argc, char **argv) {
         exit(1);
     }
 
-    if (Modes.nfix_crc > MODES_MAX_BITERRORS)
-        Modes.nfix_crc = MODES_MAX_BITERRORS;
+    if (Modes.decoder.nfix_crc > MODES_MAX_BITERRORS)
+        Modes.decoder.nfix_crc = MODES_MAX_BITERRORS;
 
     // Initialization
     log_with_timestamp("%s %s starting up.", MODES_DUMP1090_VARIANT, MODES_DUMP1090_VERSION);
@@ -923,7 +890,10 @@ int main(int argc, char **argv) {
         Modes.stats_1min[j].start = Modes.stats_1min[j].end = Modes.stats_current.start;
     }
 
-    adaptive_init();
+    // Adaptive gain needs to know the gains of the main radio's tuner
+    bool adaptive_ready = sdrMainWasOpened();
+    if (adaptive_ready)
+        adaptive_init();
 
     // write initial json files so they're not missing
     writeJsonToFile("receiver.json", generateReceiverJson);
@@ -946,10 +916,8 @@ int main(int argc, char **argv) {
             nanosleep(&slp, NULL);
         }
     } else {
-        int watchdogCounter = 300; // about 30 seconds
-
-        // Create the thread that will read the data from the device.
-        pthread_create(&Modes.reader_thread, NULL, readerThreadEntryPoint, NULL);
+        // Create the threads that will read the data from the devices.
+        sdrStart();
 
         while (!Modes.exit) {
             // get the next sample buffer off the FIFO; wait only up to 100ms
@@ -963,6 +931,9 @@ int main(int argc, char **argv) {
                 start_cpu_timing(&start_time);
 #ifdef DEMOD_2400X
                 demod_magnitude = NULL;     // this buffer's magnitudes aren't made yet
+#endif
+                struct sdr_radio *radio = sdrBeginBuffer(buf);
+#ifdef DEMOD_2400X
                 if (Modes.demod_2400x) {
                     // A switch between demodulators is a gap for the one taking over
                     struct mag_buf b = *buf;
@@ -976,25 +947,24 @@ int main(int argc, char **argv) {
                 } else
 #endif
                     demodulate2400(buf);
-                if (Modes.mode_ac) {
+                if (Modes.mode_ac && radio == sdrMain()) {
                     demodulate2400AC(buf);
                 }
 
                 Modes.stats_current.samples_processed += buf->validLength - buf->overlap;
                 Modes.stats_current.samples_dropped += buf->dropped;
+                sdrEndBuffer();
                 end_cpu_timing(&start_time, &Modes.stats_current.demod_cpu);
 
                 // Return the buffer to the FIFO freelist for reuse
                 fifo_release(buf);
+            }
 
-                // We got something so reset the watchdog
-                watchdogCounter = 300;
-            } else {
-                // Nothing to process this time around.
-                if (--watchdogCounter <= 0) {
-                    log_with_timestamp("No samples received from the SDR for a long time. Maybe the hardware is wedged? Giving up.");
-                    Modes.exit = 2; // abnormal exit
-                }
+            // Radios that stopped working don't stop the others
+            sdrWatch();
+            if (!adaptive_ready && sdrMainWasOpened()) {
+                adaptive_ready = true;
+                adaptive_init();
             }
 
             start_cpu_timing(&start_time);
@@ -1003,14 +973,7 @@ int main(int argc, char **argv) {
         }
 
         log_with_timestamp("Waiting for receive thread termination");
-        sdrStop();   // tell reader thread to wake up and exit
-        fifo_halt(); // Reader thread should do this anyway, but just in case..
-
-        // Wait on reader thread exit
-        if (join_thread(Modes.reader_thread, NULL, 30000) == ETIMEDOUT) {
-            log_with_timestamp("Receive thread did not shut down cleanly in 30 seconds, aborting.");
-            abort(); // Can't complete cleanup while the receive thread is active; bail out.
-        }
+        sdrStop();
     }
 
     interactiveCleanup();

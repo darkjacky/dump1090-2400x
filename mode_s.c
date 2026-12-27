@@ -276,7 +276,7 @@ static int correctMessage(const unsigned char *in, unsigned char *out, uint32_t 
     // Select the right bitset based on the maximum number of bit errors in the DF field that we could correct.
     // nb: strictly speaking, --no-fix-df doesn't _entirely_ disable correction of the DF field when nfix_crc == 2
     // (DF17 could be corrected to DF18 or vice versa), but it does disable the CPU hungry part of it.
-    const unsigned fix_df_bits = (Modes.fix_df ? Modes.nfix_crc : 0);
+    const unsigned fix_df_bits = (Modes.fix_df ? Modes.decoder.nfix_crc : 0);
 
     struct errorinfo *long_ei = NULL;
     if (df_correctable_long[fix_df_bits] & df_bit) {
@@ -347,7 +347,7 @@ static int correctMessage(const unsigned char *in, unsigned char *out, uint32_t 
 
 uint32_t modesUsableDFs(uint32_t *longs)
 {
-    const unsigned fix_df_bits = (Modes.fix_df ? Modes.nfix_crc : 0);
+    const unsigned fix_df_bits = (Modes.fix_df ? Modes.decoder.nfix_crc : 0);
 
     // DFs scoreModesMessage() handles, plus those correctMessage() can turn into DF11/17/18
     *longs = (1U << 16) | (1U << 17) | (1U << 18) | (1U << 20) | (1U << 21) |
@@ -2286,9 +2286,21 @@ void displayModesMessage(struct modesMessage *mm) {
 void useModesMessage(struct modesMessage *mm) {
     struct aircraft *a;
 
-    ++Modes.stats_current.messages_total;
-    if (mm->msgtype >= 0 && mm->msgtype < 32) {
-        ++Modes.stats_current.messages_by_df[mm->msgtype];
+    // Which source did it come from; and is it good enough, for the source?
+    if (!sdrCountMessage(mm))
+        return;
+
+    // Duplicates only stay out of the counters: they are tracked and forwarded as usual
+    if (Modes.dedup && mm->msgtype >= 0 && mm->msgtype < 32 && mm->source != SOURCE_MLAT)
+        mm->duplicate = dedupCheck(mm->msg, mm->msgbits / 8, mm->receiver, mstime());
+
+    if (mm->duplicate) {
+        ++Modes.stats_current.messages_duplicate;
+    } else {
+        ++Modes.stats_current.messages_total;
+        if (mm->msgtype >= 0 && mm->msgtype < 32) {
+            ++Modes.stats_current.messages_by_df[mm->msgtype];
+        }
     }
 
     // Track aircraft state

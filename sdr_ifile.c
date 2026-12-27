@@ -82,7 +82,7 @@ void ifileShowHelp()
     printf("      ifile-specific options (use with --ifile)\n");
     printf("\n");
     printf("--ifile <path>           read samples from given file ('-' for stdin)\n");
-    printf("--iformat <type>         set sample format (UC8, SC16, SC16Q11)\n");
+    printf("--iformat <type>         set sample format (UC8, SC16, SC16Q11, AIRSPY: 12 MS/s raw)\n");
     printf("--throttle               process samples at the original capture speed\n");
     printf("\n");
 }
@@ -104,8 +104,10 @@ bool ifileHandleOption(int argc, char **argv, int *jptr)
             ifile.input_format = INPUT_SC16;
         } else if (!strcasecmp(argv[j], "sc16q11")) {
             ifile.input_format = INPUT_SC16Q11;
+        } else if (!strcasecmp(argv[j], "airspy")) {
+            ifile.input_format = INPUT_AIRSPY;
         } else {
-            fprintf(stderr, "Input format '%s' not understood (supported values: UC8, SC16, SC16Q11)\n",
+            fprintf(stderr, "Input format '%s' not understood (supported values: UC8, SC16, SC16Q11, AIRSPY)\n",
                     argv[j]);
             return false;
         }
@@ -147,6 +149,9 @@ bool ifileOpen(void)
     case INPUT_SC16:
     case INPUT_SC16Q11:
         ifile.bytes_per_sample = 4;
+        break;
+    case INPUT_AIRSPY:
+        ifile.bytes_per_sample = 5 * 2;     // 12 MS/s
         break;
     default:
         fprintf(stderr, "ifile: unhandled input format\n");

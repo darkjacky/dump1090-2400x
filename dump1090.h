@@ -297,20 +297,20 @@ typedef enum {
 #include "sdr.h"
 #include "fifo.h"
 #include "adaptive.h"
+#include "dedup.h"
+#include "airspy.h"
 
 //======================== structure declarations =========================
 
+struct modesMessage;
+
 typedef enum {
-    SDR_NONE, SDR_IFILE, SDR_RTLSDR, SDR_BLADERF, SDR_HACKRF, SDR_LIMESDR, SDR_SOAPYSDR
+    SDR_NONE, SDR_IFILE, SDR_RTLSDR, SDR_BLADERF, SDR_HACKRF, SDR_LIMESDR, SDR_SOAPYSDR, SDR_AIRSPY
 } sdr_type_t;
 
 // Program global state
 struct _Modes {                             // Internal state
-    pthread_t       reader_thread;
 
-    pthread_mutex_t reader_cpu_mutex;                     // mutex protecting reader_cpu_accumulator
-    struct timespec reader_cpu_accumulator;               // accumulated CPU time used by the reader thread
-    struct timespec reader_cpu_start;                     // start time for the last reader thread CPU measurement
 
     unsigned        trailing_samples;                     // extra trailing samples in magnitude buffers
     double          sample_rate;                          // actual sample rate in use (in hz)
@@ -349,7 +349,14 @@ struct _Modes {                             // Internal state
 
     // Configuration
     sdr_type_t sdr_type;             // where are we getting data from?
-    int   nfix_crc;                  // Number of crc bit error(s) to correct
+    struct decoder_settings {        // How hard to try; can differ per radio, see sdr.c
+        int   nfix_crc;              // Number of crc bit error(s) to correct
+        int   gate_crc, gate_parity; // DEMOD_2400X_COHERENT: COHERENT_GATE_SCORE for DFs with a CRC and with address/parity (0: default)
+        unsigned preamble_threshold; // DEMOD_2400X preamble metric threshold (0: default)
+        unsigned data_threshold;     // .. and data quality threshold (0: default)
+        int   deep_repair;           // DEMOD_2400X: repair more bits (see repairDeep())
+        int   search_inside;         // .. and look for stronger frames that start during a decoded one
+    } decoder;
     int   check_crc;                 // Only display messages with good CRC
     int   fix_df;                    // Try to correct damage to the DF field, as well as the main message body
     int   enable_df24;               // Enable decoding of DF24..DF31 (Comm-D ELM)
@@ -358,9 +365,12 @@ struct _Modes {                             // Internal state
     int   demod_2400x;               // DEMOD_2400X build: use the DEMOD_2400X demodulator (else the stock one)
     int   coherent;                  // DEMOD_2400X_COHERENT build: run the coherent second pass
     int   weak_bits;                 // .. and with --fix, repair the weakest bits of frames that still fail
+    // Does an address/parity message agree with what the aircraft sent before? 1: yes, 0: no, -1: can't tell
+    int (*plausible_hook)(const uint8_t *msg, uint32_t addr);
     int   mode_ac_auto;              // allow toggling of A/C by Beast commands
     int   net;                       // Enable networking
     int   net_only;                  // Enable just networking
+    int   dedup;                     // Count transmissions that several receivers heard once
     uint64_t net_heartbeat_interval; // TCP heartbeat interval (milliseconds)
     int   net_output_flush_size;     // Minimum Size of output data
     uint64_t net_output_flush_interval; // Maximum interval (in milliseconds) between outputwrites
@@ -460,6 +470,8 @@ struct modesMessage {
     uint64_t      timestampMsg;                   // Timestamp of the message (12MHz clock)
     uint64_t      sysTimestampMsg;                // Timestamp of the message (system time)
     int           remote;                         // If set this message is from a remote station
+    unsigned      receiver;                       // Which receiver: a radio's index (0 = the main one), or SDR_MAX_RADIOS and up for network connections
+    int           duplicate;                      // Another receiver already delivered this transmission
     double        signalLevel;                    // RSSI, in the range [0..1], as a fraction of full-scale power
     int           score;                          // Scoring from scoreModesMessage, if used
     int           reliable;                       // is this a "reliable" message (uncorrected DF11/DF17/DF18)?
@@ -672,6 +684,9 @@ extern "C" {
 #endif
 
 //
+// Functions exported from dump1090.c
+void log_with_timestamp(const char *format, ...) __attribute__((format (printf, 1, 2) ));
+
 // Functions exported from mode_ac.c
 //
 int  detectModeA       (uint16_t *m, struct modesMessage *mm);

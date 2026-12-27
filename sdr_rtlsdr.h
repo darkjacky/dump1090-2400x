@@ -23,6 +23,7 @@
 
 void rtlsdrInitConfig();
 void rtlsdrShowHelp();
+bool rtlsdrPresent();        // is the device there? Doesn't print anything
 bool rtlsdrOpen();
 void rtlsdrRun();
 void rtlsdrStop();

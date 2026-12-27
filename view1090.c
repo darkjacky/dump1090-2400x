@@ -100,7 +100,7 @@ static void view1090Init(void) {
     }
 
     // Prepare error correction tables
-    modesChecksumInit(Modes.nfix_crc);
+    modesChecksumInit(Modes.decoder.nfix_crc);
     icaoFilterInit();
     modeACInit();
 }
@@ -198,9 +198,9 @@ int main(int argc, char **argv) {
         } else if (!strcmp(argv[j],"--no-crc-check")) {
             Modes.check_crc = 0;
         } else if (!strcmp(argv[j],"--fix")) {
-            ++Modes.nfix_crc;
+            ++Modes.decoder.nfix_crc;
         } else if (!strcmp(argv[j],"--no-fix")) {
-            Modes.nfix_crc = 0;
+            Modes.decoder.nfix_crc = 0;
         } else if (!strcmp(argv[j],"--max-range") && more) {
             Modes.maxRange = atof(argv[++j]) * 1852.0; // convert to metres
         } else if (!strcmp(argv[j],"--help")) {
@@ -219,8 +219,8 @@ int main(int argc, char **argv) {
 #define MSG_DONTWAIT 0
 #endif
 
-    if (Modes.nfix_crc > MODES_MAX_BITERRORS)
-        Modes.nfix_crc = MODES_MAX_BITERRORS;
+    if (Modes.decoder.nfix_crc > MODES_MAX_BITERRORS)
+        Modes.decoder.nfix_crc = MODES_MAX_BITERRORS;
 
     // Initialization
     view1090Init();

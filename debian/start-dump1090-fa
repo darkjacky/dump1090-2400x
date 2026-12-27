@@ -75,6 +75,14 @@ else
         if [ -n "$ADAPTIVE_MIN_GAIN" ]; then OPTS="$OPTS --adaptive-min-gain $ADAPTIVE_MIN_GAIN"; fi
         if [ -n "$ADAPTIVE_MAX_GAIN" ]; then OPTS="$OPTS --adaptive-max-gain $ADAPTIVE_MAX_GAIN"; fi
 
+        case ",$RECEIVER," in
+            *,airspy,*)
+                if [ -n "$AIRSPY_SERIAL" ]; then OPTS="$OPTS --airspy-serial $AIRSPY_SERIAL"; fi
+                if [ -n "$AIRSPY_GAIN" ]; then OPTS="$OPTS --airspy-gain $AIRSPY_GAIN"; fi
+                if [ "$AIRSPY_BIAS_TEE" = "yes" ]; then OPTS="$OPTS --airspy-bias-tee"; fi
+                ;;
+        esac
+
         if is_slow_cpu
         then
             OPTS="$OPTS --adaptive-duty-cycle 10 --no-fix-df"

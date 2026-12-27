@@ -31,6 +31,11 @@ The heavy kernels (`iqdata_conv_*`, `upsample12`, `locate_preamble`,
 and x86 AVX2 versions. All versions give bit-identical results, which
 `starch-benchmark -V` checks, including on full-range worst-case input.
 
+## Airspy, and several radios
+
+This version can also use an Airspy, alone or together with another SDR: see
+[README-multi.md](README-multi.md).
+
 ## Installing over a dump1090-fa package
 
 On a system with the dump1090-fa package (PiAware, or the FlightAware .deb),

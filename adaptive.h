@@ -25,6 +25,7 @@
 struct modesMessage;
 
 void adaptive_init();
+bool adaptive_enabled();         // is adaptive gain on, for the radio whose samples are being processed?
 void adaptive_update(uint16_t *buf, unsigned length, struct modesMessage *decoded);
 
 #endif

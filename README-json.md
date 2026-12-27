@@ -35,7 +35,12 @@ The keys are:
 This file contains dump1090's list of recently seen aircraft. The keys are:
 
  * now: the time this file was generated, in seconds since Jan 1 1970 00:00:00 GMT (the Unix epoch).
- * messages: the total number of Mode S messages processed since dump1090 started.
+ * messages: the total number of Mode S messages processed since dump1090 started. A transmission that several sources received counts once (unless `--no-dedup` is used).
+ * sources: an array with an object for each radio, and one named "beast" for everything that comes in over the network, if there is anything. Each has:
+   * name: the SDR type, e.g. "rtlsdr" or "airspy", or "beast"
+   * messages: number of messages from this source since dump1090 started, including those that other sources received too
+   * status: "ok"; "error" for a radio that isn't working (dump1090 keeps trying to get RTL-SDR and Airspy devices working again); or "disconnected" for "beast" if there was input over the network before but there are no connections now
+   * error: the reason. Only present if status is "error".
  * aircraft: an array of JSON objects, one per known aircraft. Each aircraft has the following keys. Keys will be omitted if data is not available.
    * hex: the 24-bit ICAO identifier of the aircraft, as 6 hex digits. The identifier may start with '~', this means that the address is a non-ICAO address (e.g. from TIS-B).
    * type: type of underlying message, one of:
@@ -121,7 +126,7 @@ Each period has the following subkeys:
 
  * start: the start time (in seconds-since-1-Jan-1970) of this statistics collection period.
  * end: the end time (in seconds-since-1-Jan-1970) of this statistics collection period.
- * local: statistics about messages received from a local SDR dongle. Not present in --net-only mode. Has subkeys:
+ * local: statistics about messages received from a local SDR dongle; the first one, if there are several. Not present in --net-only mode. Has subkeys:
    * samples_processed: number of samples processed
    * samples_dropped: number of samples dropped before processing. A nonzero value means CPU overload.
    * modeac: number of Mode A / C messages decoded
@@ -165,7 +170,8 @@ Each period has the following subkeys:
    * all: total tracks created
    * single_message: tracks consisting of only a single message. These are usually due to message decoding errors that produce a bad aircraft address.
    * unreliable: tracks that were never marked as reliable. These are also usually due to message decoding errors.
- * messages: total number of messages accepted by dump1090 from any source
+ * messages: total number of messages accepted by dump1090 from any source. A transmission that several sources received counts once.
+ * messages_duplicate: number of messages not counted in `messages` because another source had already delivered the same transmission
  * messages_by_df: an array of integers where entry N (0..31) is the total number of messages accepted with downlink format (DF) = N.
  * adaptive: statistics on adaptive gain. Only present if adaptive gain is enabled
    * gain_db: latest SDR gain (legacy; prefer to use `local.gain_db` instead)
@@ -175,3 +181,10 @@ Each period has the following subkeys:
    * loud_decoded: number of correctly decoded mesaages with a high signal level
    * noise_dbfs: adaptive gain noise floor estimate, dBFS
    * gain_seconds: object, keyed by integer gain step, values are an array of [floating point gain in dB, number of seconds spent at this gain setting]
+
+Besides those periods there is a key `sources`, with the same array as in aircraft.json. All numbers in it are totals since dump1090 started. Radios have these additional keys there:
+ * samples_processed: number of samples processed
+ * samples_dropped: number of samples dropped
+ * accepted: array. Index N has the number of valid Mode S messages accepted with N-bit errors corrected (the last one: N or more)
+ * gain: current gain in dB; for an Airspy its gain setting (0-21), which is not in dB
+ * noise: noise power, in dBFS

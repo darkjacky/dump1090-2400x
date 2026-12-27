@@ -932,6 +932,23 @@ input.error {
     flex-basis: 100%;
 }
 
+#source_message_rates > div {
+    display: flex;
+    justify-content: space-between;
+    padding-left: 1em;
+    font-weight: normal;
+}
+
+#dump1090_infoblock .message-rates > #source_message_rates {
+    display: block;
+    flex-basis: auto;
+}
+
+#source_message_rates .source_error {
+    color: #c00000;
+    font-weight: bold;
+}
+
 @media (max-width: 440px) {
     #dump1090_infoblock dl {
         flex-direction: column;

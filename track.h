@@ -96,7 +96,9 @@ struct aircraft {
     addrtype_t    addrtype;       // highest priority address type seen for this aircraft
 
     uint64_t      seen;           // Time (millis) at which the last packet was received
+    uint64_t      seen_main;      // .. from the main radio
     long          messages;       // Number of Mode S messages received
+    long          duplicates;     // .. of which another receiver had already delivered
 
     int           reliable;       // Do we think this is a real aircraft, not noise?
     long          reliableDF11;   // Number of "reliable" DF11s (no CRC errors corrected, IID = 0) received

@@ -221,10 +221,16 @@ void adaptive_init()
     adaptive_range_gain_limit = sdrGetGain();
 }
 
+// Adaptive gain works on one radio
+bool adaptive_enabled()
+{
+    return (Modes.adaptive_burst_control || Modes.adaptive_range_control) && sdrCurrent() == sdrMain();
+}
+
 // Feed some samples into the adaptive system. Any number of samples might be passed in.
 void adaptive_update(uint16_t *buf, unsigned length, struct modesMessage *decoded)
 {
-    if (!Modes.adaptive_burst_control && !Modes.adaptive_range_control)
+    if (!adaptive_enabled())
         return;
 
     // process complete subblocks

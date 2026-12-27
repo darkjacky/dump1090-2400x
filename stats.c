@@ -92,7 +92,7 @@ void display_stats(struct stats *st) {
         printf("    %12u with unrecognized ICAO address\n",           st->demod_rejected_unknown_icao);
         printf("    %12u accepted with correct CRC\n",                st->demod_accepted[0]);
         // repairWeakBits() can fix 2 bits with --fix, too
-        for (j = 1; j <= (Modes.nfix_crc && Modes.weak_bits ? MODES_MAX_BITERRORS : Modes.nfix_crc); ++j)
+        for (j = 1; j <= (Modes.decoder.nfix_crc && Modes.weak_bits ? MODES_MAX_BITERRORS : Modes.decoder.nfix_crc); ++j)
             printf("    %12u accepted with %d-bit error repaired\n", st->demod_accepted[j], j);
 #ifdef DEMOD_2400X_COHERENT
         if (Modes.demod_2400x && Modes.coherent) {
@@ -178,13 +178,21 @@ void display_stats(struct stats *st) {
         printf("    %8u with bad message format or invalid CRC\n", st->remote_rejected_bad);
         printf("    %8u with unrecognized ICAO address\n",         st->remote_rejected_unknown_icao);
         printf("    %8u accepted with correct CRC\n",              st->remote_accepted[0]);
-        for (j = 1; j <= Modes.nfix_crc; ++j)
+        for (j = 1; j <= Modes.decoder.nfix_crc; ++j)
             printf("    %8u accepted with %d-bit error repaired\n", st->remote_accepted[j], j);
     }
 
     printf("Decoder:\n"
            "  %8u total usable messages\n",
            st->messages_total);
+    if (Modes.dedup && (Modes.net || sdrCount() > 1))
+        printf("  %8u duplicates from other receivers (not included)\n", st->messages_duplicate);
+    for (unsigned i = 0; sdrCount() > 1 && i < sdrCount(); ++i) {
+        struct sdr_info info;
+        sdrGetInfo(i, &info);
+        printf("  %8llu messages from %s since the start%s%s\n", (unsigned long long) info.messages, info.name,
+               info.ok ? "" : ", not working: ", info.ok ? "" : info.error);
+    }
 
     for (unsigned i = 0; i < 32; ++i) {
         if (st->messages_by_df[i])
@@ -392,6 +400,7 @@ void add_stats(const struct stats *st1, const struct stats *st2, struct stats *t
 
     // total messages:
     target->messages_total = st1->messages_total + st2->messages_total;
+    target->messages_duplicate = st1->messages_duplicate + st2->messages_duplicate;
     for (i = 0; i < 32; ++i)
         target->messages_by_df[i] = st1->messages_by_df[i] + st2->messages_by_df[i];
 

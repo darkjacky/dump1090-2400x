@@ -142,6 +142,9 @@ static unsigned bitErrors(const uint8_t *a, const uint8_t *b, int bits)
 #endif
 #define DATA2_THRES   ((4*DATA_THRES)/5)
 
+// In use: the defaults, or those in Modes
+static unsigned preamble_thres = PEAMBLE_THRES, data_thres = DATA_THRES;
+
 
 // Static data
 struct staticdata_t {
@@ -153,6 +156,7 @@ struct staticdata_t {
     uint8_t *metric;
 
     unsigned prev_mlen;     // new samples in the previous buffer (0 = no previous buffer)
+    int inside_end, inside_level;   // with Modes.decoder.search_inside: end and level of the last decoded frame
     int next_start;         // first peak position to search in this buffer (skips the rest of a
                             // frame decoded at the end of the previous buffer)
 
@@ -336,7 +340,7 @@ static inline __attribute__((always_inline)) int isPeak(const uint8_t *metric, i
 {
     unsigned m0 = metric[p - 1], m1 = metric[p], m2 = metric[p + 1];
 
-    return m1 >= PEAMBLE_THRES && m1 >= m0 && m1 > m2;
+    return m1 >= preamble_thres && m1 >= m0 && m1 > m2;
 }
 
 
@@ -393,8 +397,9 @@ static inline int scoreFrame(const uint8_t *msg)
 #ifdef DEMOD_2400X_COHERENT
 // The latest candidates (positions relative to the current piece), to see which ones overlap
 #define RECENT_N 16
-static struct { int pos; int strength; } recent[RECENT_N];
+static struct recent { int pos; int strength; } recent_all[SDR_MAX_RADIOS][RECENT_N], *recent = recent_all[0];     // per radio
 static unsigned recent_n;
+static int gate_crc = COHERENT_GATE_SCORE, gate_parity = COHERENT_GATE_SCORE;
 
 static inline int candidateStrength(const struct candidate *c)
 {
@@ -418,7 +423,8 @@ static inline int coherentGate(const struct candidate *c)
 
     const uint32_t common = (1U << 0) | (1U << 4) | (1U << 5) | (1U << 11) | (1U << 17) | (1U << 20) | (1U << 21);
     const uint32_t rare = (1U << 16) | (1U << 18);
-    const int need = COHERENT_GATE_SCORE + (dfIn(common, c->msg) ? 0 : dfIn(rare, c->msg) ? COHERENT_GATE_RARE :
+    const uint32_t parity = (1U << 0) | (1U << 4) | (1U << 5) | (1U << 16) | (1U << 20) | (1U << 21);
+    const int need = (dfIn(parity, c->msg) ? gate_parity : gate_crc) + (dfIn(common, c->msg) ? 0 : dfIn(rare, c->msg) ? COHERENT_GATE_RARE :
                                             dfIn(usable_dfs, c->msg) ? COHERENT_GATE_FIXABLE : COHERENT_GATE_OTHER);
     const int own = (int) (4 * c->quality + 3 * MIN(c->metric, COHERENT_METRIC_CAP));
     if (own + 2 * 80 < need)
@@ -592,6 +598,180 @@ static int repairWeakBits(int pos, uint8_t *msg, const uint8_t *udata, int nt)
         msg[bit[b2] >> 3] ^= (uint8_t) (1 << (7 - (bit[b2] & 7)));
     return b2 >= 0 ? 2 : 1;
 }
+
+
+// Interrogator IDs seen lately in DF11 messages without errors. Few are in use at one place, so
+// one that's never seen is a sign of a wrong repair
+#ifndef IID_SHARE
+#define IID_SHARE 1000          // an interrogator ID is common if at least 1 in this many has it
+#endif
+static struct { unsigned count[128], total; } iids;
+
+static void iidAdd(unsigned iid)
+{
+    iids.count[iid & 127]++;
+    if (++iids.total >= 20000) {
+        iids.total = 0;
+        for (int k = 0; k < 128; k++)
+            iids.total += (iids.count[k] >>= 1);
+    }
+}
+
+static inline int iidCommon(unsigned iid)
+{
+    return iids.total >= 100 && iids.count[iid & 127] * IID_SHARE > iids.total;
+}
+
+// The same idea for a receiver with CPU time to spare (Modes.decoder.deep_repair).
+//
+// DF11 and DF17: up to 4 flips among the DEEP_BITS least certain bits, about 2500 combinations.
+// The CRC has 24 bits and the address must be known, so a damaged DF17 has a chance of about
+// 1 in 7000 to end up as another message. DF11 has only 17 bits left to check besides the
+// interrogator ID, so that has to be one that's in use, and fewer bits are tried.
+// Every set of up to 4 flips is two sets of up to 2, whose syndromes add up to the frame's:
+// a small hash table finds them without trying all combinations.
+//
+// Address/parity messages: up to DEEP_PARITY flips, but anything more than the most likely single
+// one must agree with the aircraft's altitude or squawk.
+#ifndef DEEP_BITS
+#define DEEP_BITS 16
+#endif
+#ifndef DEEP_PARITY
+#define DEEP_PARITY 2
+#endif
+#define DEEP_PARITY_BITS 10
+#ifndef DF11_BITS
+#define DF11_BITS 10            // DF11: among how many bits
+#endif
+#ifndef DF11_FLIPS
+#define DF11_FLIPS 3            // .. and up to how many flips
+#endif
+#define DEEP_SETS (1 + DEEP_BITS + DEEP_BITS * (DEEP_BITS - 1) / 2)
+#define DEEP_HASH 512
+
+static int repairDeep(int pos, uint8_t *msg, const uint8_t *udata, int nt)
+{
+    const uint32_t parity = (1U << 0) | (1U << 4) | (1U << 5) | (1U << 16) | (1U << 20) | (1U << 21);
+    const unsigned df = msg[0] >> 3;
+    const int is_parity = (parity >> df) & 1;
+    if (!is_parity && df != 11 && df != 17)
+        return 0;
+
+    const int bits = df & 16 ? MODES_LONG_MSG_BITS : MODES_SHORT_MSG_BITS;
+    const uint8_t *u = &udata[(pos % 6) * NU_STRIDE(nt) + pos / 6 + 16];
+
+    // The least certain bits in order, cost as in repairWeakBits(). The DF isn't changed
+    const int want = is_parity ? DEEP_PARITY_BITS : df == 11 ? DF11_BITS : DEEP_BITS;
+    int bit[DEEP_BITS], c[DEEP_BITS], n = 0, limit = 1000;
+    for (int i = 5; i < bits; i++) {
+        const int x = u[2 * i], y = u[2 * i + 1], one = (msg[i >> 3] >> (7 - (i & 7))) & 1;
+        const int diff = abs(x - y), d = (x > y) != one ? diff >> 2 : diff;
+        if (d >= limit)
+            continue;
+        int j = n < want ? n++ : n - 1;
+        for (; j > 0 && c[j - 1] > d; j--) {
+            c[j] = c[j - 1];
+            bit[j] = bit[j - 1];
+        }
+        c[j] = d;
+        bit[j] = i;
+        if (n == want)
+            limit = c[n - 1];
+    }
+
+    const uint32_t syndrome = modesChecksum(msg, bits);
+    uint32_t syn[DEEP_BITS];
+    for (int k = 0; k < n; k++)
+        syn[k] = modesBitSyndrome(bit[k], bits);
+
+    uint32_t best = 0;                          // the bits to flip, as a mask of 'bit'
+    int best_cost = 1000;
+
+#define FLIP(m, set) do { \
+        for (uint32_t s_ = (set); s_; s_ &= s_ - 1) { \
+            const int b_ = bit[__builtin_ctz(s_)]; \
+            (m)[b_ >> 3] ^= (uint8_t) (1 << (7 - (b_ & 7))); \
+        } \
+    } while (0)
+
+    if (is_parity) {
+        for (int i = 0; i < n; i++) {
+            for (int j = -1; j < i; j++) {
+                for (int k = -1; k < MAX(j, 0); k++) {
+                    const int flips = 1 + (j >= 0) + (k >= 0);
+                    const int cost = c[i] + (j >= 0 ? c[j] : 0) + (k >= 0 ? c[k] : 0) + 8 * (flips - 1);
+                    if (flips > DEEP_PARITY || cost >= best_cost)
+                        continue;
+                    const uint32_t a = syndrome ^ syn[i] ^ (j >= 0 ? syn[j] : 0) ^ (k >= 0 ? syn[k] : 0);
+                    if (!icaoFilterTest(a))
+                        continue;
+                    const uint32_t set = (1U << i) | (j >= 0 ? 1U << j : 0) | (k >= 0 ? 1U << k : 0);
+                    uint8_t m[MODES_LONG_MSG_BYTES];
+                    memcpy(m, msg, sizeof(m));
+                    FLIP(m, set);
+                    const int ok = Modes.plausible_hook ? Modes.plausible_hook(m, a) : -1;
+                    if (ok > 0 || (ok < 0 && flips == 1 && i < WEAK_BITS)) {
+                        best = set;
+                        best_cost = cost;
+                    }
+                }
+            }
+        }
+    } else {
+        const uint32_t mask = df == 11 ? 0xffff80 : 0xffffff;
+        const uint32_t aa = ((uint32_t) msg[1] << 16) | ((uint32_t) msg[2] << 8) | msg[3];
+        struct { uint32_t syn, addr, set; int cost; } sets[DEEP_SETS];
+        uint8_t table[DEEP_HASH];               // index in 'sets' + 1
+        int nsets = 0;
+        memset(table, 0, sizeof(table));
+#define HASH(s) ((((s) >> 7) * 2654435761U) >> 23)
+        for (int i = -1; i < n; i++) {
+            for (int j = -1; j < MAX(i, 0); j++) {
+                uint32_t s = 0, a = 0, set = 0;
+                int cost = 0;
+                if (i >= 0) {
+                    s ^= syn[i]; set |= 1U << i; cost += c[i];
+                    a ^= bit[i] >= 8 && bit[i] < 32 ? 1U << (31 - bit[i]) : 0;
+                }
+                if (j >= 0) {
+                    s ^= syn[j]; set |= 1U << j; cost += c[j];
+                    a ^= bit[j] >= 8 && bit[j] < 32 ? 1U << (31 - bit[j]) : 0;
+                }
+                sets[nsets].syn = s; sets[nsets].addr = a; sets[nsets].set = set; sets[nsets].cost = cost;
+                nsets++;
+                unsigned h = HASH(s);
+                while (table[h])
+                    h = (h + 1) % DEEP_HASH;
+                table[h] = (uint8_t) nsets;
+            }
+        }
+        for (int e = 1; e < nsets; e++) {
+            const uint32_t need = syndrome ^ sets[e].syn;
+            for (unsigned h = HASH(need); table[h]; h = (h + 1) % DEEP_HASH) {
+                const int f = table[h] - 1;
+                if (((sets[f].syn ^ need) & mask) || (sets[f].set & sets[e].set))
+                    continue;
+                const uint32_t set = sets[e].set | sets[f].set;
+                int cost = sets[e].cost + sets[f].cost + 8 * (__builtin_popcount(set) - 1);
+                if (df == 11 && !iidCommon((sets[f].syn ^ need) & 127)) {
+                    if (__builtin_popcount(set) > 1)
+                        continue;
+                    cost += 16;
+                }
+                if (df == 11 && __builtin_popcount(set) > DF11_FLIPS)
+                    continue;
+                if (cost >= best_cost || !icaoFilterTest(aa ^ sets[e].addr ^ sets[f].addr))
+                    continue;
+                best = set;
+                best_cost = cost;
+            }
+        }
+#undef HASH
+    }
+    FLIP(msg, best);
+#undef FLIP
+    return __builtin_popcount(best);
+}
 #endif
 
 
@@ -658,7 +838,7 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
                     }
                 }
             }
-            if (s2 < SR_ACCEPT_THRESHOLD && Modes.weak_bits && Modes.nfix_crc) {
+            if (s2 < SR_ACCEPT_THRESHOLD && Modes.weak_bits && Modes.decoder.nfix_crc && !Modes.decoder.deep_repair) {
                 memcpy(received, cc.msg, sizeof(received));
                 if ((repaired = repairWeakBits(c->pos, cc.msg, st->udata, nt)) != 0) {
                     s2 = scoreFrame(cc.msg);
@@ -678,6 +858,17 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
                     coh_stats.rescued_unknown++;
                 c = &cc;
                 score = s2;
+            }
+        }
+        // The coherent bits first, then the magnitude ones, which are all there is if the
+        // carrier wasn't coherent
+        for (int k = rho2 >= COHERENT_RHO2 ? 0 : 1; Modes.decoder.deep_repair && score < SR_ACCEPT_THRESHOLD && k < 2; k++) {
+            if (k)
+                cc = *c;
+            memcpy(received, cc.msg, sizeof(received));
+            if ((repaired = repairDeep(c->pos, cc.msg, st->udata, nt)) != 0 && (score = scoreFrame(cc.msg)) >= SR_ACCEPT_THRESHOLD) {
+                Modes.stats_current.demod_weak_bits++;
+                c = &cc;
             }
         }
         if (COHERENT_STATS)
@@ -720,9 +911,12 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
         Modes.stats_current.demod_rejected_bad++;
         return 0;
     }
-    Modes.stats_current.demod_accepted[mm.correctedbits]++;
+    Modes.stats_current.demod_accepted[MIN(mm.correctedbits, MODES_MAX_BITERRORS)]++;
 
 #ifdef DEMOD_2400X_COHERENT
+    if (Modes.decoder.deep_repair && mm.msgtype == 11 && !mm.correctedbits)
+        iidAdd(mm.IID);
+
     if (c == mag_c)
         dumpFrame(iq, mag->validLength, c, 1, score, mm.addr, mm.msg, st->udata, nt);
 
@@ -777,6 +971,27 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
 }
 
 
+// Average level (log power) of the pulses in the first half of a frame
+static int frameLevel(int pos, const uint8_t *msg, const uint8_t *udata, int nt)
+{
+    const uint8_t *u = &udata[(pos % 6) * NU_STRIDE(nt) + pos / 6 + 16];
+    int sum = 0;
+    for (int i = 0; i < SHORT_FRAME; i++)
+        sum += u[2 * i + (((msg[i >> 3] >> (7 - (i & 7))) & 1) ^ 1)];
+    return sum / SHORT_FRAME;
+}
+
+// Lowest level of the preamble's four pulses
+static int preambleLevel(int pos, const uint8_t *udata, int nt)
+{
+    const uint8_t *u = &udata[(pos % 6) * NU_STRIDE(nt) + pos / 6];
+    return MIN(MIN(u[0], u[2]), MIN(u[7], u[9]));
+}
+
+#ifndef INSIDE_LEVEL
+#define INSIDE_LEVEL 8          // 3 dB
+#endif
+
 // Search the metric for preambles and decode them. Only peaks at positions
 // 1..limit belong to this buffer; later ones are in the next buffer's overlap
 // and are searched there, so nothing is decoded twice.
@@ -801,11 +1016,13 @@ static double searchFrames(const struct mag_buf *mag, struct staticdata_t *st, i
 
         if (!isPeak(st->metric, p))
             continue;
+        if (p <= st->inside_end && preambleLevel(p, st->udata, nt) < st->inside_level + INSIDE_LEVEL)
+            continue;
         Modes.stats_current.demod_preambles++;
 
         struct candidate c;
         PROF(PF_PHASE, bestPhase(p, st->udata, nt, &c));
-        if (c.quality < DATA_THRES)
+        if (c.quality < data_thres)
             continue;
         c.metric = st->metric[p];
 #ifdef DEMOD_2400X_COHERENT
@@ -824,9 +1041,17 @@ static double searchFrames(const struct mag_buf *mag, struct staticdata_t *st, i
         if (bits) {
             energy_sum += energy;
             // Skip to 8 bits before the end of the frame, as demod_2400.c does
-            p = c.pos + bits * 12 - 1;
+            const int end = c.pos + bits * 12 - 1;
+            if (Modes.decoder.search_inside) {
+                st->inside_end = end;
+                st->inside_level = frameLevel(c.pos, c.msg, st->udata, nt);
+                p = c.pos + 11;
+            } else {
+                p = end;
+            }
         }
     }
+    st->inside_end -= limit;
 
     // A skip that runs past 'limit' carries on into the next buffer,
     // whose position 0 is this buffer's 'limit'
@@ -853,7 +1078,7 @@ static void demodulateBlock(struct mag_buf *mag, struct staticdata_t *st, uint16
 
    // No usable skip from the previous buffer
    if (!st->prev_mlen || (mag->flags & MAGBUF_DISCONTINUOUS))
-       st->next_start = 0;
+       st->next_start = st->inside_end = 0;
 #ifdef DEMOD_2400X_COHERENT
    if (mag->flags & MAGBUF_DISCONTINUOUS)
        recent_n = 0;
@@ -884,7 +1109,7 @@ static void demodulateBlock(struct mag_buf *mag, struct staticdata_t *st, uint16
 
    // Locate possible preambles
    int mlen;
-   PROF(PF_LOCATE, mlen = starch_locate_preamble(st->udata, ulen, PEAMBLE_THRES, st->metric));   // metric < PEAMBLE_THRES is 0
+   PROF(PF_LOCATE, mlen = starch_locate_preamble(st->udata, ulen, preamble_thres, st->metric));   // metric < preamble_thres is 0
 #ifdef CHECK_METRIC
    checkMetric(st->metric, mlen);
 #endif
@@ -918,7 +1143,9 @@ static void demodulateBlock(struct mag_buf *mag, struct staticdata_t *st, uint16
 
 void demodulate2400x(struct mag_buf *mag)
 {
-   static struct staticdata_t stdata;
+   // Each radio's signal carries on from its own previous buffer
+   static struct staticdata_t radio_data[SDR_MAX_RADIOS];
+   struct staticdata_t *const stdata = &radio_data[sdrCurrentIndex()];
 #ifdef DEMOD_PROFILE
    static int registered;
    if (!registered++)
@@ -927,11 +1154,18 @@ void demodulate2400x(struct mag_buf *mag)
 
    const unsigned overlap = mag->overlap;
    const unsigned newlen = mag->validLength - overlap;
-   if (allocateBuffers(&stdata, MIN(mag->totalLength, overlap + DEMOD_BLOCK)) < 0)
+   if (allocateBuffers(stdata, MIN(mag->totalLength, overlap + DEMOD_BLOCK)) < 0)
        return;
 
    usable_dfs = modesUsableDFs(&long_dfs);
+   preamble_thres = Modes.decoder.preamble_threshold ? Modes.decoder.preamble_threshold : PEAMBLE_THRES;
+   data_thres = Modes.decoder.data_threshold ? Modes.decoder.data_threshold : DATA_THRES;
 #ifdef DEMOD_2400X_COHERENT
+   static unsigned recent_counts[SDR_MAX_RADIOS];
+   recent = recent_all[sdrCurrentIndex()];
+   recent_n = recent_counts[sdrCurrentIndex()];
+   gate_crc = Modes.decoder.gate_crc ? Modes.decoder.gate_crc : COHERENT_GATE_SCORE;
+   gate_parity = Modes.decoder.gate_parity ? Modes.decoder.gate_parity : COHERENT_GATE_SCORE;
    // These experiments use both halves of every candidate
    if (COHERENT_MIX || COHERENT_SAMPLES)
        long_dfs = 0xffffffffU;
@@ -939,7 +1173,7 @@ void demodulate2400x(struct mag_buf *mag)
 
    // Magnitudes of the whole buffer for adaptive gain (made once, see getMagnitude())
    uint16_t *amag = NULL;
-   if ((Modes.adaptive_burst_control || Modes.adaptive_range_control) && (amag = getMagnitude(mag)) == NULL)
+   if (adaptive_enabled() && (amag = getMagnitude(mag)) == NULL)
        return;
 
    // Each piece: the previous piece's last 'overlap' samples, then up to
@@ -953,8 +1187,11 @@ void demodulate2400x(struct mag_buf *mag)
        piece.sysTimestamp = mag->sysTimestamp + receiveclock_ms_elapsed(mag->sampleTimestamp, piece.sampleTimestamp);
        if (start)
            piece.flags &= ~MAGBUF_DISCONTINUOUS;
-       demodulateBlock(&piece, &stdata, amag ? amag + start : NULL);
+       demodulateBlock(&piece, stdata, amag ? amag + start : NULL);
    }
+#ifdef DEMOD_2400X_COHERENT
+   recent_counts[sdrCurrentIndex()] = recent_n;
+#endif
 }
 
 #endif /* DEMOD_2400X */
