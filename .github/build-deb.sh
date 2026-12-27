@@ -3,6 +3,7 @@
 # mounted read-only on /src and the folder for the result on /out. See workflows/packages.yaml
 #   build-deb.sh <version> <name of the resulting file>
 set -euo pipefail
+trap 'echo "::error::line $LINENO failed: $BASH_COMMAND"' ERR      # shown on the page of the run
 version=$1 file=$2
 export DEBIAN_FRONTEND=noninteractive
 

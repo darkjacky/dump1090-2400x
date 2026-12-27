@@ -17,6 +17,7 @@ jobs:
   package:
     name: ${{ matrix.distro }} ${{ matrix.arch }}
     strategy:
+      fail-fast: false
       matrix:
         distro: [ bookworm, trixie ]
         arch: [ amd64, arm64, armhf ]
