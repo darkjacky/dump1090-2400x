@@ -27,9 +27,9 @@ static struct errorinfo NO_ERRORS;
 // Generator polynomial for the Mode S CRC:
 #define MODES_GENERATOR_POLY 0xfff409U
 
-// CRC values for all single-byte messages;
-// used to speed up CRC calculation.
-static uint32_t crc_table[256];
+// What each value of each byte of a message adds to its syndrome, by the number of
+// bytes that follow it. The CRC is linear, so a message's syndrome is the sum (XOR) of these.
+static uint32_t byte_syndrome[112/8][256];
 
 // Syndrome values for all single-bit errors;
 // used to speed up construction of error-
@@ -40,6 +40,7 @@ static void initLookupTables()
 {
     int i;
     uint8_t msg[112/8];
+    uint32_t crc_table[256];        // CRC values for all single-byte messages
 
     for (i = 0; i < 256; ++i) {
         uint32_t c = i << 16;
@@ -52,6 +53,18 @@ static void initLookupTables()
         }
 
         crc_table[i] = c & 0x00ffffff;
+    }
+
+    // The last 3 bytes are the CRC itself. One more byte behind it is one more step
+    for (i = 0; i < 256; ++i) {
+        uint32_t rem = i << 16;
+        byte_syndrome[0][i] = i;
+        byte_syndrome[1][i] = i << 8;
+        byte_syndrome[2][i] = i << 16;
+        for (int n = 3; n < 112/8; ++n) {
+            rem = ((rem << 8) ^ crc_table[(rem >> 16) & 0xff]) & 0xffffff;
+            byte_syndrome[n][i] = rem;
+        }
     }
 
     memset(msg, 0, sizeof(msg));
@@ -76,12 +89,8 @@ uint32_t modesChecksum(const uint8_t *message, int bits)
     assert(bits % 8 == 0);
     assert(n >= 3);
 
-    for (i = 0; i < n-3; ++i) {
-        rem = (rem << 8) ^ crc_table[message[i] ^ ((rem & 0xff0000) >> 16)];
-        rem = rem & 0xffffff;
-    }
-
-    rem = rem ^ (message[n-3] << 16) ^ (message[n-2] << 8) ^ (message[n-1]);
+    for (i = 0; i < n; ++i)
+        rem ^= byte_syndrome[n-1-i][message[i]];
     return rem;
 }
 

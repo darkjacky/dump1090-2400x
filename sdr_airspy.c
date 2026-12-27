@@ -19,6 +19,9 @@
 #include "airspy.h"
 #include "sdr_airspy.h"
 
+#ifdef __ARM_NEON
+#include <arm_neon.h>
+#endif
 #include <dlfcn.h>
 
 #ifndef MIN
@@ -399,7 +402,19 @@ static void measureLevels(struct mag_buf *buf)
     if (!m || buf->validLength <= buf->overlap)
         return;
     uint64_t level = 0, power = 0;
-    for (unsigned k = buf->overlap; k < buf->validLength; k++) {
+    unsigned k = buf->overlap;
+#ifdef __ARM_NEON
+    uint64x2_t levels = vdupq_n_u64(0), powers = vdupq_n_u64(0);
+    for (; k + 8 <= buf->validLength; k += 8) {
+        const uint16x8_t v = vld1q_u16(m + k);
+        levels = vpadalq_u32(levels, vpaddlq_u16(v));
+        powers = vpadalq_u32(powers, vmull_u16(vget_low_u16(v), vget_low_u16(v)));
+        powers = vpadalq_u32(powers, vmull_u16(vget_high_u16(v), vget_high_u16(v)));
+    }
+    level = vgetq_lane_u64(levels, 0) + vgetq_lane_u64(levels, 1);
+    power = vgetq_lane_u64(powers, 0) + vgetq_lane_u64(powers, 1);
+#endif
+    for (; k < buf->validLength; k++) {
         level += m[k];
         power += (uint32_t) m[k] * m[k];
     }

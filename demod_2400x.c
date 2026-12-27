@@ -49,6 +49,9 @@ static void profReport(void)
 #define PROF(s, ...) do { __VA_ARGS__; } while (0)
 #endif
 
+#ifdef __ARM_NEON
+#include <arm_neon.h>
+#endif
 #include "dsp/helpers/demod2400x_dsp.h"
 #include "dsp/helpers/demod2400x_coeffs.h"
 #ifdef DEMOD_2400X_COHERENT
@@ -360,6 +363,15 @@ static inline __attribute__((always_inline)) int leadingZeros8(const uint8_t *m)
 }
 
 
+// Are the 64 bytes at 'm' all zero?
+static inline __attribute__((always_inline)) int allZero64(const uint8_t *m)
+{
+    uint64_t x[8];
+    memcpy(x, m, sizeof(x));
+    return !(x[0] | x[1] | x[2] | x[3] | x[4] | x[5] | x[6] | x[7]);
+}
+
+
 // Try the peak and its two neighbours, keep the one whose first 56 bits look best
 static void bestPhase(int peak, const uint8_t *udata, int nt, struct candidate *c)
 {
@@ -484,6 +496,9 @@ static int fineTiming(int pos, const uint8_t *msg, int bits, const uint8_t *udat
     if (!mag[255])
         for (int l = 0; l < 256; l++)
             mag[l] = (uint16_t) lrint(exp2(l / 16.0));
+    int32_t sign[MODES_LONG_MSG_BITS];      // 0 for a 1, -1 for a 0
+    for (int i = 0; i < bits; i++)
+        sign[i] = ((msg[i >> 3] >> (7 - (i & 7))) & 1) - 1;
     int stride = NU_STRIDE(nt);
     int best = pos;
     int32_t best_corr = INT32_MIN;
@@ -497,7 +512,7 @@ static int fineTiming(int pos, const uint8_t *msg, int bits, const uint8_t *udat
 
         for (int i = 0; i < bits; i++) {
             int d = mag[u[2 * i]] - mag[u[2 * i + 1]];                  // first chip - second
-            corr += ((msg[i >> 3] >> (7 - (i & 7))) & 1) ? d : -d;
+            corr += (d ^ sign[i]) - sign[i];                            // d or -d
         }
         if (corr > best_corr) {
             best_corr = corr;
@@ -519,17 +534,11 @@ static int fineTiming(int pos, const uint8_t *msg, int bits, const uint8_t *udat
 #ifndef WEAK_BITS
 #define WEAK_BITS 8
 #endif
-static int repairWeakBits(int pos, uint8_t *msg, const uint8_t *udata, int nt)
+
+// The 'want' (up to 16) least certain bits of a frame in order, the first one first if they are
+// equal, not looking at the DF. Their numbers go to 'bit' and their costs to 'c'
+static void weakestBits(const uint8_t * restrict u, const uint8_t * restrict msg, int bits, int want, int *bit, int *c)
 {
-    const uint32_t parity = (1U << 0) | (1U << 4) | (1U << 5) | (1U << 16) | (1U << 20) | (1U << 21);
-    const unsigned df = msg[0] >> 3;
-    const int is_parity = (parity >> df) & 1;
-    if (!is_parity && df != 11 && df != 17)
-        return 0;
-
-    const int bits = df & 16 ? MODES_LONG_MSG_BITS : MODES_SHORT_MSG_BITS;
-    const uint8_t *u = &udata[(pos % 6) * NU_STRIDE(nt) + pos / 6 + 16];
-
     // Cost of each bit
     uint8_t cost[MODES_LONG_MSG_BITS];
     for (int b = 0; b < bits; b += 8) {
@@ -542,22 +551,51 @@ static int repairWeakBits(int pos, uint8_t *msg, const uint8_t *udata, int nt)
         }
     }
 
-    // The cheapest ones in order, not looking at the DF
-    int bit[WEAK_BITS], c[WEAK_BITS], n = 0, limit = 256;
+    // Sorted list of cost * 256 + bit, filled up with zeros at the start. Adding x to it:
+    // entries up to x stay, the others move up by one, so each new one is
+    // min(old, max(the old one before it, x)). That needs no branches, and is quick with SIMD
+    enum { N = 16 };
+    uint16_t list[N + 1];               // list[0] is always 0
+    for (int k = 0; k <= N; k++)
+        list[k] = k <= N - want ? 0 : 0xffff;
     for (int i = 5; i < bits; i++) {
-        const int d = cost[i];
-        if (d >= limit)
+        const uint16_t x = (uint16_t) (cost[i] << 8 | i);
+        if (x >= list[N])
             continue;
-        int j = n < WEAK_BITS ? n++ : n - 1;
-        for (; j > 0 && c[j - 1] > d; j--) {
-            c[j] = c[j - 1];
-            bit[j] = bit[j - 1];
+#ifdef __ARM_NEON
+        const uint16x8_t v = vdupq_n_u16(x);
+        const uint16x8_t a = vld1q_u16(list), b = vld1q_u16(list + 8);
+        const uint16x8_t a1 = vld1q_u16(list + 1), b1 = vld1q_u16(list + 9);
+        vst1q_u16(list + 1, vminq_u16(a1, vmaxq_u16(a, v)));
+        vst1q_u16(list + 9, vminq_u16(b1, vmaxq_u16(b, v)));
+#else
+        uint16_t old[N];
+        memcpy(old, list, sizeof(old));
+        for (int k = 0; k < N; k++) {
+            const uint16_t m = old[k] > x ? old[k] : x;
+            list[k + 1] = list[k + 1] < m ? list[k + 1] : m;
         }
-        c[j] = d;
-        bit[j] = i;
-        if (n == WEAK_BITS)
-            limit = c[n - 1];
+#endif
     }
+    for (int k = 0; k < want; k++) {
+        bit[k] = list[N + 1 - want + k] & 0xff;
+        c[k] = list[N + 1 - want + k] >> 8;
+    }
+}
+
+static int repairWeakBits(int pos, uint8_t *msg, const uint8_t *udata, int nt)
+{
+    const uint32_t parity = (1U << 0) | (1U << 4) | (1U << 5) | (1U << 16) | (1U << 20) | (1U << 21);
+    const unsigned df = msg[0] >> 3;
+    const int is_parity = (parity >> df) & 1;
+    if (!is_parity && df != 11 && df != 17)
+        return 0;
+
+    const int bits = df & 16 ? MODES_LONG_MSG_BITS : MODES_SHORT_MSG_BITS;
+    const uint8_t *u = &udata[(pos % 6) * NU_STRIDE(nt) + pos / 6 + 16];
+
+    int bit[WEAK_BITS], c[WEAK_BITS];
+    weakestBits(u, msg, bits, WEAK_BITS, bit, c);
 
     // What has to become 0 (DF11: but for the interrogator ID; DF17), or a known address
     const uint32_t syndrome = modesChecksum(msg, bits);
@@ -646,6 +684,8 @@ static inline int iidCommon(unsigned iid)
 #ifndef DF11_FLIPS
 #define DF11_FLIPS 3            // .. and up to how many flips
 #endif
+_Static_assert(WEAK_BITS <= 16 && DEEP_BITS <= 16 && DEEP_PARITY_BITS <= DEEP_BITS && DF11_BITS <= DEEP_BITS,
+               "weakestBits() finds up to 16");
 #define DEEP_SETS (1 + DEEP_BITS + DEEP_BITS * (DEEP_BITS - 1) / 2)
 #define DEEP_HASH 512
 
@@ -660,24 +700,9 @@ static int repairDeep(int pos, uint8_t *msg, const uint8_t *udata, int nt)
     const int bits = df & 16 ? MODES_LONG_MSG_BITS : MODES_SHORT_MSG_BITS;
     const uint8_t *u = &udata[(pos % 6) * NU_STRIDE(nt) + pos / 6 + 16];
 
-    // The least certain bits in order, cost as in repairWeakBits(). The DF isn't changed
-    const int want = is_parity ? DEEP_PARITY_BITS : df == 11 ? DF11_BITS : DEEP_BITS;
-    int bit[DEEP_BITS], c[DEEP_BITS], n = 0, limit = 1000;
-    for (int i = 5; i < bits; i++) {
-        const int x = u[2 * i], y = u[2 * i + 1], one = (msg[i >> 3] >> (7 - (i & 7))) & 1;
-        const int diff = abs(x - y), d = (x > y) != one ? diff >> 2 : diff;
-        if (d >= limit)
-            continue;
-        int j = n < want ? n++ : n - 1;
-        for (; j > 0 && c[j - 1] > d; j--) {
-            c[j] = c[j - 1];
-            bit[j] = bit[j - 1];
-        }
-        c[j] = d;
-        bit[j] = i;
-        if (n == want)
-            limit = c[n - 1];
-    }
+    const int n = is_parity ? DEEP_PARITY_BITS : df == 11 ? DF11_BITS : DEEP_BITS;
+    int bit[DEEP_BITS], c[DEEP_BITS];
+    weakestBits(u, msg, bits, n, bit, c);
 
     const uint32_t syndrome = modesChecksum(msg, bits);
     uint32_t syn[DEEP_BITS];
@@ -697,7 +722,7 @@ static int repairDeep(int pos, uint8_t *msg, const uint8_t *udata, int nt)
     if (is_parity) {
         for (int i = 0; i < n; i++) {
             for (int j = -1; j < i; j++) {
-                for (int k = -1; k < MAX(j, 0); k++) {
+                for (int k = -1; k < (DEEP_PARITY > 2 ? MAX(j, 0) : 0); k++) {
                     const int flips = 1 + (j >= 0) + (k >= 0);
                     const int cost = c[i] + (j >= 0 ? c[j] : 0) + (k >= 0 ? c[k] : 0) + 8 * (flips - 1);
                     if (flips > DEEP_PARITY || cost >= best_cost)
@@ -1007,6 +1032,8 @@ static double searchFrames(const struct mag_buf *mag, struct staticdata_t *st, i
 
         // Most of the metric is noise below the threshold: skip it 8 at a time
         int zeros = 0;
+        while (p + 63 <= last && allZero64(st->metric + p))
+            p += 64;
         while (p + 7 <= last && (zeros = leadingZeros8(st->metric + p)) == 8)
             p += 8;
         if (p + 7 <= last)

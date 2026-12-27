@@ -97,6 +97,84 @@ void filterOne(const uint16_t * restrict x, const int16_t * restrict c, unsigned
 #endif
 }
 
+#ifdef __ARM_NEON
+// Multiply (and add) the high halves of two vectors. With vget_high_s16(), gcc moves them to another
+// register first
+static inline __attribute__((always_inline)) int32x4_t mullHigh(int16x8_t a, int16x8_t b)
+{
+#ifdef __aarch64__
+    return vmull_high_s16(a, b);
+#else
+    return vmull_s16(vget_high_s16(a), vget_high_s16(b));
+#endif
+}
+
+static inline __attribute__((always_inline)) int32x4_t mlalHigh(int32x4_t s, int16x8_t a, int16x8_t b)
+{
+#ifdef __aarch64__
+    return vmlal_high_s16(s, a, b);
+#else
+    return vmlal_s16(s, vget_high_s16(a), vget_high_s16(b));
+#endif
+}
+
+// As filterOne(), without the last steps: lanes [I, Q, I, Q], where I and Q are each split over two
+static inline __attribute__((always_inline))
+int32x4_t filterSums(const uint16_t * restrict x, const int16x8_t * restrict c, unsigned taps)
+{
+    const int16x8_t v0 = vld1q_s16((const int16_t *) x);
+    int32x4_t a = vmull_s16(vget_low_s16(v0), vget_low_s16(c[0])), b = mullHigh(v0, c[0]);
+    for (unsigned k = 8; k < taps; k += 8) {
+        const int16x8_t v = vld1q_s16((const int16_t *) x + k);
+        a = vmlal_s16(a, vget_low_s16(v), vget_low_s16(c[k / 8]));
+        b = mlalHigh(b, v, c[k / 8]);
+    }
+    return vaddq_s32(a, b);
+}
+
+// Outputs [I0 Q0 I1 Q1] from their sums, rounded
+static inline __attribute__((always_inline))
+int16x4_t filterPair(int32x4_t p, int32x4_t q)
+{
+    const int32x4_t s = vaddq_s32(vcombine_s32(vget_low_s32(p), vget_low_s32(q)),
+                                  vcombine_s32(vget_high_s32(p), vget_high_s32(q)));
+    return vmovn_s32(vrshrq_n_s32(s, AIRSPY_SHIFT));
+}
+
+// filterRun() for 4 outputs at a time, as long as possible. For one phase, and a step that turns
+// the mixer by 90 degrees each time, so 4 outputs go round once. Nothing leaves the NEON registers,
+// which takes longer than the filter itself
+static inline __attribute__((always_inline))
+unsigned filterRun4(const int16_t * restrict coeffs, const uint16_t * restrict x, unsigned pos, unsigned end, unsigned n,
+                    int16_t ** restrict outp, const unsigned *turn, unsigned taps, unsigned step)
+{
+    // For each turn: swap I and Q?, then negate? (turn 0: re, im; 1: im, -re; 2: -re, -im; 3: -im, re)
+    static const int16_t swaps[8 + 6] = { 0, 0, -1, -1, 0, 0, -1, -1,  0, 0, -1, -1, 0, 0 };
+    static const int16_t negates[8 + 6] = { 0, 0, 0, -1, -1, -1, -1, 0,  0, 0, 0, -1, -1, -1 };
+    const uint16x8_t swap = vreinterpretq_u16_s16(vld1q_s16(swaps + 2 * *turn));
+    const int16x8_t negate = vld1q_s16(negates + 2 * *turn);
+    const int16x8_t high = vdupq_n_s16(2047), low = vdupq_n_s16(-2048);
+    int16_t *out = *outp;
+
+    int16x8_t c[AIRSPY_MAX_TAPS / 8];
+    for (unsigned k = 0; k < taps / 8; k++)
+        c[k] = vld1q_s16(coeffs + 8 * k);
+
+    while (pos + 3 * step < end && pos + 3 * step + taps <= n) {
+        const int16x4_t o01 = filterPair(filterSums(x + pos, c, taps), filterSums(x + pos + step, c, taps));
+        const int16x4_t o23 = filterPair(filterSums(x + pos + 2 * step, c, taps), filterSums(x + pos + 3 * step, c, taps));
+        int16x8_t v = vcombine_s16(o01, o23);
+        v = vbslq_s16(swap, vrev32q_s16(v), v);
+        v = vsubq_s16(veorq_s16(v, negate), negate);
+        vst1q_s16(out, vmaxq_s16(vminq_s16(v, high), low));
+        out += 8;
+        pos += 4 * step;
+    }
+    *outp = out;
+    return pos;
+}
+#endif
+
 // All outputs whose first tap is before 'end' and that fit in the n samples at x. Returns the
 // position of the next output's first tap (can be more than n)
 static inline __attribute__((always_inline))
@@ -105,6 +183,11 @@ unsigned filterRun(struct airspy_state *s, const uint16_t * restrict x, unsigned
 {
     int16_t *out = *outp;
     unsigned phase = s->phase, turn = s->turn;
+
+#ifdef __ARM_NEON
+    if (phases == 1 && (s->step[0] & 3) == 1)
+        pos = filterRun4(s->coeffs, x, pos, end, n, &out, &turn, taps, s->step[0]);
+#endif
 
     while (pos < end && pos + taps <= n) {
         int32_t re, im;

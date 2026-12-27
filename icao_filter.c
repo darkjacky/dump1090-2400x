@@ -34,6 +34,7 @@
 static uint32_t icao_filter_a[ICAO_FILTER_SIZE];
 static uint32_t icao_filter_b[ICAO_FILTER_SIZE];
 static uint32_t *icao_filter_active;
+uint32_t icao_filter_bitmap[ICAO_BITMAP_BITS / 32];
 
 #define EMPTY 0xFFFFFFFF
 
@@ -61,10 +62,17 @@ static uint32_t icaoHash(uint32_t a)
     return hash & (ICAO_FILTER_SIZE-1);
 }
 
+static void bitmapAdd(uint32_t addr)
+{
+    const uint32_t k = icaoBitmapIndex(addr);
+    icao_filter_bitmap[k >> 5] |= 1U << (k & 31);
+}
+
 void icaoFilterInit()
 {
     memset(icao_filter_a, 0xFF, sizeof(icao_filter_a));
     memset(icao_filter_b, 0xFF, sizeof(icao_filter_b));
+    memset(icao_filter_bitmap, 0, sizeof(icao_filter_bitmap));
     icao_filter_active = icao_filter_a;
 }
 
@@ -79,11 +87,13 @@ void icaoFilterAdd(uint32_t addr)
             return;
         }
     }
-    if (icao_filter_active[h] == EMPTY)
+    if (icao_filter_active[h] == EMPTY) {
         icao_filter_active[h] = addr;
+        bitmapAdd(addr);
+    }
 }
 
-int icaoFilterTest(uint32_t addr)
+int icaoFilterSearch(uint32_t addr)
 {
     uint32_t h, h0;
 
@@ -121,6 +131,13 @@ void icaoFilterExpire()
         } else {
             memset(icao_filter_a, 0xFF, sizeof(icao_filter_a));
             icao_filter_active = icao_filter_a;
+        }
+        // Only the other table's addresses are left
+        const uint32_t *left = (icao_filter_active == icao_filter_a ? icao_filter_b : icao_filter_a);
+        memset(icao_filter_bitmap, 0, sizeof(icao_filter_bitmap));
+        for (int i = 0; i < ICAO_FILTER_SIZE; ++i) {
+            if (left[i] != EMPTY)
+                bitmapAdd(left[i]);
         }
         next_flip = now + MODES_ICAO_FILTER_TTL;
     }

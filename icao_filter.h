@@ -30,7 +30,23 @@ void icaoFilterInit();
 void icaoFilterAdd(uint32_t addr);
 
 // Test if the given address matches the filter
-int icaoFilterTest(uint32_t addr);
+int icaoFilterSearch(uint32_t addr);
+
+// Some of the bits of each address in the filter. Most tests are for random addresses, which this
+// rules out with one small lookup, without searching the tables
+#define ICAO_BITMAP_BITS 65536
+extern uint32_t icao_filter_bitmap[ICAO_BITMAP_BITS / 32];
+
+static inline uint32_t icaoBitmapIndex(uint32_t addr)
+{
+    return (addr ^ (addr >> 13)) & (ICAO_BITMAP_BITS - 1);
+}
+
+static inline int icaoFilterTest(uint32_t addr)
+{
+    const uint32_t k = icaoBitmapIndex(addr);
+    return ((icao_filter_bitmap[k >> 5] >> (k & 31)) & 1) && icaoFilterSearch(addr);
+}
 
 // Test if the top 16 bits match any previously added address.
 // If they do, returns an arbitrary one of the matched

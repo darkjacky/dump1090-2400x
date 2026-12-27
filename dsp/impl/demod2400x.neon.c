@@ -33,16 +33,34 @@ int32x2_t hsum2_s32x4_neon(const int32x4_t a, const int32x4_t b)
 }
 
 
+// Operations on the high halves of vectors. AArch64 has instructions for them, but gcc often moves the
+// halves of vget_high_*() to other registers first
+#ifdef __aarch64__
+#define MULLH_S16(a, b) vmull_high_s16(a, b)
+#define MLALH_S16(s, a, b) vmlal_high_s16(s, a, b)
+#define QDMULLH_LANE_S16(a, c, l) vqdmull_high_lane_s16(a, c, l)
+#define QDMLALH_LANE_S16(s, a, c, l) vqdmlal_high_lane_s16(s, a, c, l)
+#define QDMLSLH_LANE_S16(s, a, c, l) vqdmlsl_high_lane_s16(s, a, c, l)
+#define ADDLH_U8(a, b) vaddl_high_u8(a, b)
+#else
+#define MULLH_S16(a, b) vmull_s16(vget_high_s16(a), vget_high_s16(b))
+#define MLALH_S16(s, a, b) vmlal_s16(s, vget_high_s16(a), vget_high_s16(b))
+#define QDMULLH_LANE_S16(a, c, l) vqdmull_lane_s16(vget_high_s16(a), c, l)
+#define QDMLALH_LANE_S16(s, a, c, l) vqdmlal_lane_s16(s, vget_high_s16(a), c, l)
+#define QDMLSLH_LANE_S16(s, a, c, l) vqdmlsl_lane_s16(s, vget_high_s16(a), c, l)
+#define ADDLH_U8(a, b) vaddl_u8(vget_high_u8(a), vget_high_u8(b))
+#endif
+
 static inline __attribute__((always_inline)) uint8_t getlog_neon(const int8x8_t cv8, const int16x8x2_t iq)
 {
     const int16x8_t cv = vmovl_s8(cv8);  // widen coefficients to 16-bit
     int32x4_t si, sq;
 
     si = vmull_s16(vget_low_s16(iq.val[0]), vget_low_s16(cv));
-    si = vmlal_s16(si, vget_high_s16(iq.val[0]), vget_high_s16(cv));
+    si = MLALH_S16(si, iq.val[0], cv);
 
     sq = vmull_s16(vget_low_s16(iq.val[1]), vget_low_s16(cv));
-    sq = vmlal_s16(sq, vget_high_s16(iq.val[1]), vget_high_s16(cv));
+    sq = MLALH_S16(sq, iq.val[1], cv);
 
     int32x2_t res = hsum2_s32x4_neon(si, sq);                  // [resi, resq]
     res = vrshr_n_s32(res, UPSAMPLE_SHIFT);                    // rounded shift on both
@@ -173,7 +191,7 @@ void upsample_mirror8_neon(const int16x8x2_t * restrict s, const int16x4_t * res
 }
 #undef MAC4
 
-// upsample_mirror8_neon() for the present coefficients with half the multiplies: the small ones
+// upsample_mirror8_neon() for the present coefficients with fewer multiplies: some of the small ones
 // are done as 16-bit adds and shifts on 8 lanes. With |u|, |v| <= 4096 (12-bit input):
 //   phase 0/4: pc = 7 d - e + 140 u3,          mc = w0 + 112 v3
 //   phase 1/3: pc = 19 d - 8 u0 - u2 + 156 u3, mc = w1 + 62 v3
@@ -182,13 +200,25 @@ void upsample_mirror8_neon(const int16x8x2_t * restrict s, const int16x4_t * res
 static const int16_t upsample_fast_pc[3][4] = { { -3, 7, -16, 140 }, { -8, 19, -39, 156 }, { -10, 24, -48, 162 } };
 static const int16_t upsample_fast_mc[3][4] = { { -1, 1, -4, 112 }, { 0, 1, -5, 62 }, { 0, 0, 0, 0 } };
 
+// The sums are made 2^11 times too large, so that adding two of them, rounding and narrowing to
+// the final 16 bits is one instruction (vraddhn), and a cheap one: on a Cortex-A72 a rounding
+// shift costs as much as a multiply. With 2 * 2^11 * 2048 * UPSAMPLE_ABS_SUM < 2^31 the results fit.
+// The additions saturate, so partial sums have to fit as well: the largest one, in p2, is
+// 2^11 * (24 * 12288 + 162 * 4096 + 10 * 4096) = 2.05e9 (d is at most 6 * 2048, the others 2 * 2048).
+// vqdmull doubles its products, so the other factors make up 2^10:
+//   2^10 in the multiplier for the small ones; 2^7 and 2^3 in u3; 2^8 and 2^2 in v3
+#define UPSAMPLE_FAST_SCALE 11
+_Static_assert(UPSAMPLE_FAST_SCALE + UPSAMPLE_SHIFT + 1 == 16, "vraddhn shifts by 16");
+_Static_assert((2LL * 2048 * UPSAMPLE_ABS_SUM << UPSAMPLE_FAST_SCALE) + 32768 < (1LL << 31), "the scaled sums must fit");
+
 // Their multipliers, in registers: the compiler would otherwise load each one again from
 // memory for every multiply, as it knows they are constants
 typedef struct { int16x4_t a, b, c; } upsample_fast_coeffs_neon_t;
 
 static inline __attribute__((always_inline)) upsample_fast_coeffs_neon_t upsample_fast_coeffs_neon(void)
 {
-    static const int16_t k[12] = { 7, 19, 24, 140,  156, 162, 8, 10,  112, 62, 0, 0 };
+    static const int16_t k[12] = { 7 << 10, 19 << 10, 24 << 10, 1 << 10,  140 << 7, 156 << 7, 162 << 7, 8 << 10,
+                                   112 << 8, 62 << 8, 10 << 10, 0 };
     upsample_fast_coeffs_neon_t r = { vld1_s16(k), vld1_s16(k + 4), vld1_s16(k + 8) };
     __asm__ ("" : "+w" (r.a), "+w" (r.b), "+w" (r.c));      // hide the values from the compiler
     return r;
@@ -201,24 +231,27 @@ void upsample_fast_sums_neon(const int16x8_t x0, const int16x8_t x1, const int16
                              const int16x8_t x4, const int16x8_t x5, const int16x8_t x6, const int16x8_t x7,
                              const int16x4_t a, const int16x4_t b, const int16x4_t c, upsample_sums_neon_t *r)
 {
-    const int16x8_t u0 = vaddq_s16(x0, x7), u1 = vaddq_s16(x1, x6), u2 = vaddq_s16(x2, x5), u3 = vaddq_s16(x3, x4);
-    const int16x8_t v0 = vsubq_s16(x0, x7), v1 = vsubq_s16(x1, x6), v2 = vsubq_s16(x2, x5), v3 = vsubq_s16(x3, x4);
+    const int16x8_t u0 = vaddq_s16(x0, x7), u1 = vaddq_s16(x1, x6), u2 = vaddq_s16(x2, x5);
+    const int16x8_t v0 = vsubq_s16(x0, x7), v1 = vsubq_s16(x1, x6), v2 = vsubq_s16(x2, x5);
+    const int16x8_t u3 = vshlq_n_s16(vaddq_s16(x3, x4), 3), v3 = vshlq_n_s16(vsubq_s16(x3, x4), 2);
     const int16x8_t d = vsubq_s16(u1, vaddq_s16(u2, u2));
     const int16x8_t s02 = vaddq_s16(u0, u2), e = vaddq_s16(vaddq_s16(s02, s02), u0);
     const int16x8_t t = vsubq_s16(v1, vshlq_n_s16(v2, 2));
     const int16x8_t w0 = vsubq_s16(t, v0), w1 = vsubq_s16(t, v2);
 
-#define HALF(h, get)                                                                                    \
-    r->p0[h] = vsubw_s16(vmlal_lane_s16(vmull_lane_s16(get(d), a, 0), get(u3), a, 3), get(e));          \
-    r->p1[h] = vsubw_s16(vmlsl_lane_s16(vmlal_lane_s16(vmull_lane_s16(get(d), a, 1), get(u3), b, 0),    \
-                                        get(u0), b, 2), get(u2));                                       \
-    r->p2[h] = vmlsl_lane_s16(vmlal_lane_s16(vmull_lane_s16(get(d), a, 2), get(u3), b, 1), get(u0), b, 3); \
-    r->m0[h] = vaddw_s16(vmull_lane_s16(get(v3), c, 0), get(w0));                                       \
-    r->m1[h] = vaddw_s16(vmull_lane_s16(get(v3), c, 1), get(w1))
-
-    HALF(0, vget_low_s16);
-    HALF(1, vget_high_s16);
-#undef HALF
+#define LOW vget_low_s16
+    r->p0[0] = vqdmlsl_lane_s16(vqdmlal_lane_s16(vqdmull_lane_s16(LOW(d), a, 0), LOW(u3), b, 0), LOW(e), a, 3);
+    r->p1[0] = vqdmlsl_lane_s16(vqdmlsl_lane_s16(vqdmlal_lane_s16(vqdmull_lane_s16(LOW(d), a, 1), LOW(u3), b, 1),
+                                                 LOW(u0), b, 3), LOW(u2), a, 3);
+    r->p2[0] = vqdmlsl_lane_s16(vqdmlal_lane_s16(vqdmull_lane_s16(LOW(d), a, 2), LOW(u3), b, 2), LOW(u0), c, 2);
+    r->m0[0] = vqdmlal_lane_s16(vqdmull_lane_s16(LOW(v3), c, 0), LOW(w0), a, 3);
+    r->m1[0] = vqdmlal_lane_s16(vqdmull_lane_s16(LOW(v3), c, 1), LOW(w1), a, 3);
+#undef LOW
+    r->p0[1] = QDMLSLH_LANE_S16(QDMLALH_LANE_S16(QDMULLH_LANE_S16(d, a, 0), u3, b, 0), e, a, 3);
+    r->p1[1] = QDMLSLH_LANE_S16(QDMLSLH_LANE_S16(QDMLALH_LANE_S16(QDMULLH_LANE_S16(d, a, 1), u3, b, 1), u0, b, 3), u2, a, 3);
+    r->p2[1] = QDMLSLH_LANE_S16(QDMLALH_LANE_S16(QDMULLH_LANE_S16(d, a, 2), u3, b, 2), u0, c, 2);
+    r->m0[1] = QDMLALH_LANE_S16(QDMULLH_LANE_S16(v3, c, 0), w0, a, 3);
+    r->m1[1] = QDMLALH_LANE_S16(QDMULLH_LANE_S16(v3, c, 1), w1, a, 3);
 }
 
 // 8 windows; lo = I/Q samples 0..7 from the first one's start, hi = 8..15
@@ -232,38 +265,21 @@ void upsample_fast8_neon(const int16x8x2_t lo, const int16x8x2_t hi, const upsam
     upsample_fast_sums_neon(lo.val[1], X(1, 1), X(1, 2), X(1, 3), X(1, 4), X(1, 5), X(1, 6), X(1, 7), k.a, k.b, k.c, &q);
 #undef X
 
-#define LOG8(op, p, m) log8_u8x8_neon(getlog4_x2_neon(op(i.p[0], i.m[0]), op(q.p[0], q.m[0])),          \
-                                      getlog4_x2_neon(op(i.p[1], i.m[1]), op(q.p[1], q.m[1])))
-    ph[0] = LOG8(vaddq_s32, p0, m0);
-    ph[4] = LOG8(vsubq_s32, p0, m0);
-    ph[1] = LOG8(vaddq_s32, p1, m1);
-    ph[3] = LOG8(vsubq_s32, p1, m1);
+    // rounded (2s * 2^11) >> 16 == rounded s >> UPSAMPLE_SHIFT
+#define LOG8(op, p, m) log8_u8x8_neon(log4_rounded_neon(op(i.p[0], i.m[0]), op(q.p[0], q.m[0])),            \
+                                      log4_rounded_neon(op(i.p[1], i.m[1]), op(q.p[1], q.m[1])))
+    ph[0] = LOG8(vraddhn_s32, p0, m0);
+    ph[4] = LOG8(vrsubhn_s32, p0, m0);
+    ph[1] = LOG8(vraddhn_s32, p1, m1);
+    ph[3] = LOG8(vrsubhn_s32, p1, m1);
 #undef LOG8
-    ph[2] = log8_u8x8_neon(getlog4_x2_neon(i.p2[0], q.p2[0]), getlog4_x2_neon(i.p2[1], q.p2[1]));
+    const int32x4_t zero = vdupq_n_s32(0);
+    ph[2] = log8_u8x8_neon(log4_rounded_neon(vraddhn_s32(i.p2[0], zero), vraddhn_s32(q.p2[0], zero)),
+                           log4_rounded_neon(vraddhn_s32(i.p2[1], zero), vraddhn_s32(q.p2[1], zero)));
 }
 
-#ifdef __aarch64__
-// out[5*w + c] = ph[c][w], w = 0..7: bytes 8c + w of { ph[0] ph[1], ph[2] ph[3], ph[4] }
-static const uint8_t interleave5_u8_tbl[3][16] = {
-    {  0,  8, 16, 24, 32,  1,  9, 17, 25, 33,  2, 10, 18, 26, 34,  3 },
-    { 11, 19, 27, 35,  4, 12, 20, 28, 36,  5, 13, 21, 29, 37,  6, 14 },
-    { 22, 30, 38,  7, 15, 23, 31, 39,  0,  0,  0,  0,  0,  0,  0,  0 },
-};
-
-// out[5*w + c] = ph[c][w], w = 0..7 (writes 48 bytes, 40 used)
-static inline __attribute__((always_inline))
-void interleave5_u8x8_neon(const uint8x8_t * restrict ph, uint8_t * restrict out)
-{
-    uint8x16x3_t t;
-    t.val[0] = vcombine_u8(ph[0], ph[1]);
-    t.val[1] = vcombine_u8(ph[2], ph[3]);
-    t.val[2] = vcombine_u8(ph[4], ph[4]);
-    for (int v = 0; v < 3; v++)
-        vst1q_u8(out + 16 * v, vqtbl3q_u8(t, vld1q_u8(interleave5_u8_tbl[v])));
-}
-#else
 // out[5*w + c] = ph[c][w], w = 0..7 (writes 43 bytes, 40 used). ARMv7 has no 16-byte table
-// lookup, so a partial transpose: vtrn.8 then vtrn.16 give [c0 c1 c2 c3] of windows k and
+// lookup, and it is slow on a Cortex-A72 (5 cycles for 3 registers), so a partial transpose: vtrn.8 then vtrn.16 give [c0 c1 c2 c3] of windows k and
 // k + 4 in one register; ph[4] shifted by 8k (as 32-bit lanes) puts c4 of the same windows at
 // bytes 0 and 4, and vtrn.32 joins them into [c0 c1 c2 c3 c4 . . .] for each window. Each
 // window's 8 bytes are stored at out + 5w in order, overwriting the previous one's 3 spare bytes
@@ -288,7 +304,6 @@ void interleave5_u8x8_neon(const uint8x8_t * restrict ph, uint8_t * restrict out
     vst1_u8(out + 30, vreinterpret_u8_u32(w2.val[1]));
     vst1_u8(out + 35, vreinterpret_u8_u32(w3.val[1]));
 }
-#endif
 
 // All 5 phases for the 8 windows at in[2 * (0..14)]
 static inline __attribute__((always_inline))
@@ -399,7 +414,7 @@ uint16x8x2_t sum4_u8x16_neon(const uint8_t * restrict p)
     const uint8x16_t c = vld1q_u8(p + 2), d = vld1q_u8(p + 3);
     uint16x8x2_t s;
     s.val[0] = vaddq_u16(vaddl_u8(vget_low_u8(a), vget_low_u8(b)), vaddl_u8(vget_low_u8(c), vget_low_u8(d)));
-    s.val[1] = vaddq_u16(vaddl_u8(vget_high_u8(a), vget_high_u8(b)), vaddl_u8(vget_high_u8(c), vget_high_u8(d)));
+    s.val[1] = vaddq_u16(ADDLH_U8(a, b), ADDLH_U8(c, d));
     return s;
 }
 
@@ -432,8 +447,7 @@ void preamble_metric_block_neon(const uint8_t * restrict p, int n16, unsigned th
         const uint16x8_t gap_lo = vaddq_u16(vaddq_u16(vaddl_u8(vget_low_u8(v1), vget_low_u8(v8)),
                                                       vaddl_u8(vget_low_u8(v10), vget_low_u8(v15))),
                                             vaddq_u16(s4a.val[0], s4a.val[1]));
-        const uint16x8_t gap_hi = vaddq_u16(vaddq_u16(vaddl_u8(vget_high_u8(v1), vget_high_u8(v8)),
-                                                      vaddl_u8(vget_high_u8(v10), vget_high_u8(v15))),
+        const uint16x8_t gap_hi = vaddq_u16(vaddq_u16(ADDLH_U8(v1, v8), ADDLH_U8(v10, v15)),
                                             vaddq_u16(s4a.val[1], s4n.val[0]));
         s4a = s4n;
 
@@ -566,7 +580,7 @@ void iqconv_block_neon(const iq16x16_neon_t r, int16_t * restrict out, int32x2_t
         const uint32x4_t m0 = vreinterpretq_u32_s32(
             vmlal_s16(vmull_s16(vget_low_s16(x.val[0]), vget_low_s16(x.val[0])), vget_low_s16(x.val[1]), vget_low_s16(x.val[1])));
         const uint32x4_t m1 = vreinterpretq_u32_s32(
-            vmlal_s16(vmull_s16(vget_high_s16(x.val[0]), vget_high_s16(x.val[0])), vget_high_s16(x.val[1]), vget_high_s16(x.val[1])));
+            MLALH_S16(MULLH_S16(x.val[0], x.val[0]), x.val[1], x.val[1]));
         power = vaddq_u32(power, vaddq_u32(m0, m1));
         level = vaddq_u32(level, vaddq_u32(isqrt_u32x4_neon(vshlq_n_u32(m0, IQ_LEVEL_SHIFT)),
                                            isqrt_u32x4_neon(vshlq_n_u32(m1, IQ_LEVEL_SHIFT))));
@@ -706,9 +720,9 @@ int32x4_t coh_chip_partial_neon(const int16_t *p, const int16x8_t *c)
 {
     const int16x8_t v0 = vld1q_s16(p), v1 = vld1q_s16(p + 8);
     int32x4_t s = vmull_s16(vget_low_s16(v0), vget_low_s16(c[0]));
-    s = vmlal_s16(s, vget_high_s16(v0), vget_high_s16(c[0]));
+    s = MLALH_S16(s, v0, c[0]);
     s = vmlal_s16(s, vget_low_s16(v1), vget_low_s16(c[1]));
-    return vmlal_s16(s, vget_high_s16(v1), vget_high_s16(c[1]));
+    return MLALH_S16(s, v1, c[1]);
 }
 
 // Chips of the 56 bits of a half, int32 I/Q interleaved, in chip order (a, b of each
@@ -736,18 +750,18 @@ static uint32_t coh_chips32_neon(const int16_t *iq, int pos, const int16x8_t (*c
             int32x4_t sb = vmull_s16(vget_low_s16(b0), vget_low_s16(c[0]));
             int32x4_t sd = vmull_s16(vget_low_s16(d0), vget_low_s16(c[0]));
             int32x4_t se = vmull_s16(vget_low_s16(e0), vget_low_s16(c[0]));
-            sa = vmlal_s16(sa, vget_high_s16(a0), vget_high_s16(c[0]));
-            sb = vmlal_s16(sb, vget_high_s16(b0), vget_high_s16(c[0]));
-            sd = vmlal_s16(sd, vget_high_s16(d0), vget_high_s16(c[0]));
-            se = vmlal_s16(se, vget_high_s16(e0), vget_high_s16(c[0]));
+            sa = MLALH_S16(sa, a0, c[0]);
+            sb = MLALH_S16(sb, b0, c[0]);
+            sd = MLALH_S16(sd, d0, c[0]);
+            se = MLALH_S16(se, e0, c[0]);
             sa = vmlal_s16(sa, vget_low_s16(a1), vget_low_s16(c[1]));
             sb = vmlal_s16(sb, vget_low_s16(b1), vget_low_s16(c[1]));
             sd = vmlal_s16(sd, vget_low_s16(d1), vget_low_s16(c[1]));
             se = vmlal_s16(se, vget_low_s16(e1), vget_low_s16(c[1]));
-            sa = vmlal_s16(sa, vget_high_s16(a1), vget_high_s16(c[1]));
-            sb = vmlal_s16(sb, vget_high_s16(b1), vget_high_s16(c[1]));
-            sd = vmlal_s16(sd, vget_high_s16(d1), vget_high_s16(c[1]));
-            se = vmlal_s16(se, vget_high_s16(e1), vget_high_s16(c[1]));
+            sa = MLALH_S16(sa, a1, c[1]);
+            sb = MLALH_S16(sb, b1, c[1]);
+            sd = MLALH_S16(sd, d1, c[1]);
+            se = MLALH_S16(se, e1, c[1]);
             const int32x2_t va = vadd_s32(vget_low_s32(sa), vget_high_s32(sa)), vb = vadd_s32(vget_low_s32(sb), vget_high_s32(sb));
             const int32x2_t vd = vadd_s32(vget_low_s32(sd), vget_high_s32(sd)), ve = vadd_s32(vget_low_s32(se), vget_high_s32(se));
             vst1_s32(c32 + 2 * k, va);
@@ -841,9 +855,9 @@ static int coh_half_neon(const int16_t *iq, int pos, int first, unsigned thres,
         const int i = m * COH_BLOCK;
         const int16x8_t xar = vld1q_s16(ar + i), xai = vld1q_s16(ai + i), xbr = vld1q_s16(br + i), xbi = vld1q_s16(bi + i);
         const int32x4_t pal = vmlal_s16(vmull_s16(vget_low_s16(xar), vget_low_s16(xar)), vget_low_s16(xai), vget_low_s16(xai));
-        const int32x4_t pah = vmlal_s16(vmull_s16(vget_high_s16(xar), vget_high_s16(xar)), vget_high_s16(xai), vget_high_s16(xai));
+        const int32x4_t pah = MLALH_S16(MULLH_S16(xar, xar), xai, xai);
         const int32x4_t pbl = vmlal_s16(vmull_s16(vget_low_s16(xbr), vget_low_s16(xbr)), vget_low_s16(xbi), vget_low_s16(xbi));
-        const int32x4_t pbh = vmlal_s16(vmull_s16(vget_high_s16(xbr), vget_high_s16(xbr)), vget_high_s16(xbi), vget_high_s16(xbi));
+        const int32x4_t pbh = MLALH_S16(MULLH_S16(xbr, xbr), xbi, xbi);
         pick_a[m] = vcombine_u16(vmovn_u32(vcgeq_s32(pal, pbl)), vmovn_u32(vcgeq_s32(pah, pbh)));
         const int32x4_t s2r = vpaddlq_s16(vbslq_s16(pick_a[m], xar, xbr));      // 4 sums of 2 bits
         const int32x4_t s2i = vpaddlq_s16(vbslq_s16(pick_a[m], xai, xbi));
@@ -882,7 +896,7 @@ static int coh_half_neon(const int16_t *iq, int pos, int first, unsigned thres,
             COH_LROT(coh_wide, j, ar0, ai0, r3, i3, 0, 12); COH_LROT(coh_wide, j, ar1, ai1, r3, i3, 1, 13);
             const int16x8_t sre16 = vaddq_s16(ar0, ar1), sim16 = vaddq_s16(ai0, ai1);
             vst1q_s32(p1 + j, vmlal_s16(vmull_s16(vget_low_s16(sre16), vget_low_s16(sre16)), vget_low_s16(sim16), vget_low_s16(sim16)));
-            vst1q_s32(p1 + j + 4, vmlal_s16(vmull_s16(vget_high_s16(sre16), vget_high_s16(sre16)), vget_high_s16(sim16), vget_high_s16(sim16)));
+            vst1q_s32(p1 + j + 4, MLALH_S16(MULLH_S16(sre16, sre16), sim16, sim16));
         }
         kc[h] = coh_argmax(p1, COH_WBINS);
     }
@@ -903,7 +917,7 @@ static int coh_half_neon(const int16_t *iq, int pos, int first, unsigned thres,
             COH_LROT(coh_bin, j, ar0, ai0, r1, i1, 2, 6);
             const int16x8_t sre16 = vaddq_s16(ar0, ar1), sim16 = vaddq_s16(ai0, ai1);
             vst1q_s32(p + j, vmlal_s16(vmull_s16(vget_low_s16(sre16), vget_low_s16(sre16)), vget_low_s16(sim16), vget_low_s16(sim16)));
-            vst1q_s32(p + j + 4, vmlal_s16(vmull_s16(vget_high_s16(sre16), vget_high_s16(sre16)), vget_high_s16(sim16), vget_high_s16(sim16)));
+            vst1q_s32(p + j + 4, MLALH_S16(MULLH_S16(sre16, sre16), sim16, sim16));
         }
         const int best = coh_argmax(p, COH_BINS);
         if (p[best] > pbest) {
@@ -950,9 +964,9 @@ static int coh_half_neon(const int16_t *iq, int pos, int first, unsigned thres,
         him = vpadalq_s16(him, cim);
         const int16x8_t sr = vshrq_n_s16(cre, 4), si = vshrq_n_s16(cim, 4);
         int32x4_t e = vmull_s16(vget_low_s16(sr), vget_low_s16(sr));
-        e = vmlal_s16(e, vget_high_s16(sr), vget_high_s16(sr));
+        e = MLALH_S16(e, sr, sr);
         e = vmlal_s16(e, vget_low_s16(si), vget_low_s16(si));
-        e = vmlal_s16(e, vget_high_s16(si), vget_high_s16(si));
+        e = MLALH_S16(e, si, si);
         e2v = vaddq_u32(e2v, vreinterpretq_u32_s32(e));
     }
     const int32_t h_re = coh_hsum_s32_neon(hre), h_im = coh_hsum_s32_neon(him);
