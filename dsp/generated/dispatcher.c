@@ -773,11 +773,15 @@ starch_timing_corr_regentry starch_timing_corr_registry[] = {
 #endif /* STARCH_MIX_GENERIC */
   
 #ifdef STARCH_MIX_X86
-    { 0, "generic_x86_avx512", "x86_avx512", starch_timing_corr_generic_x86_avx512, cpu_supports_avx512 },
-    { 1, "generic_x86_avx2", "x86_avx2", starch_timing_corr_generic_x86_avx2, cpu_supports_avx2 },
-    { 2, "generic_x86_avx", "x86_avx", starch_timing_corr_generic_x86_avx, cpu_supports_avx },
-    { 3, "generic_x86_sse42", "x86_sse42", starch_timing_corr_generic_x86_sse42, cpu_supports_sse42 },
-    { 4, "generic_generic", "generic", starch_timing_corr_generic_generic, NULL },
+    { 0, "avx2_x86_avx512", "x86_avx512", starch_timing_corr_avx2_x86_avx512, cpu_supports_avx512 },
+    { 1, "avx2_x86_avx2", "x86_avx2", starch_timing_corr_avx2_x86_avx2, cpu_supports_avx2 },
+    { 2, "sse42_x86_avx", "x86_avx", starch_timing_corr_sse42_x86_avx, cpu_supports_avx },
+    { 3, "sse42_x86_sse42", "x86_sse42", starch_timing_corr_sse42_x86_sse42, cpu_supports_sse42 },
+    { 4, "generic_x86_avx512", "x86_avx512", starch_timing_corr_generic_x86_avx512, cpu_supports_avx512 },
+    { 5, "generic_x86_avx2", "x86_avx2", starch_timing_corr_generic_x86_avx2, cpu_supports_avx2 },
+    { 6, "generic_x86_avx", "x86_avx", starch_timing_corr_generic_x86_avx, cpu_supports_avx },
+    { 7, "generic_x86_sse42", "x86_sse42", starch_timing_corr_generic_x86_sse42, cpu_supports_sse42 },
+    { 8, "generic_generic", "generic", starch_timing_corr_generic_generic, NULL },
 #endif /* STARCH_MIX_X86 */
     { 0, NULL, NULL, NULL, NULL }
 };

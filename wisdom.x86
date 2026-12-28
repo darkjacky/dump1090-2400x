@@ -77,6 +77,10 @@ subtract_frame                           generic_x86_avx
 subtract_frame                           generic_x86_sse42
 subtract_frame                           generic_generic
 
+timing_corr                              avx2_x86_avx512
+timing_corr                              avx2_x86_avx2
+timing_corr                              sse42_x86_avx
+timing_corr                              sse42_x86_sse42
 timing_corr                              generic_x86_avx512
 timing_corr                              generic_x86_avx2
 timing_corr                              generic_x86_avx

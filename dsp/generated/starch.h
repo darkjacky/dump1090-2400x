@@ -486,6 +486,7 @@ void starch_magnitude_power_uc8_lookup_unroll_4_x86_avx512 ( const uc8_t * arg0,
 int starch_upsample12_generic_x86_avx512 ( const int16_t * arg0, int arg1, uint8_t * arg2 );
 int starch_locate_preamble_generic_x86_avx512 ( const uint8_t * arg0, int arg1, unsigned arg2, uint8_t * arg3 );
 int starch_subtract_frame_generic_x86_avx512 ( const int16_t * arg0, int16_t * arg1, int arg2, int arg3, const uint8_t * arg4, int arg5, int arg6, float * arg7 );
+int32_t starch_timing_corr_avx2_x86_avx512 ( const uint8_t * arg0, const uint8_t * arg1, int arg2 );
 int32_t starch_timing_corr_generic_x86_avx512 ( const uint8_t * arg0, const uint8_t * arg1, int arg2 );
 void starch_weakest_bits_generic_x86_avx512 ( const uint8_t * arg0, const uint8_t * arg1, int arg2, int arg3, int * arg4, int * arg5 );
 void starch_iqdata_conv_uc8_generic_x86_avx512 ( const uc8_t * arg0, uint16_t * arg1, unsigned arg2, const int32_t * arg3, int32_t * arg4, double * arg5, double * arg6 );
@@ -524,6 +525,7 @@ void starch_magnitude_power_uc8_lookup_unroll_4_x86_avx2 ( const uc8_t * arg0, u
 int starch_upsample12_generic_x86_avx2 ( const int16_t * arg0, int arg1, uint8_t * arg2 );
 int starch_locate_preamble_generic_x86_avx2 ( const uint8_t * arg0, int arg1, unsigned arg2, uint8_t * arg3 );
 int starch_subtract_frame_generic_x86_avx2 ( const int16_t * arg0, int16_t * arg1, int arg2, int arg3, const uint8_t * arg4, int arg5, int arg6, float * arg7 );
+int32_t starch_timing_corr_avx2_x86_avx2 ( const uint8_t * arg0, const uint8_t * arg1, int arg2 );
 int32_t starch_timing_corr_generic_x86_avx2 ( const uint8_t * arg0, const uint8_t * arg1, int arg2 );
 void starch_weakest_bits_generic_x86_avx2 ( const uint8_t * arg0, const uint8_t * arg1, int arg2, int arg3, int * arg4, int * arg5 );
 void starch_iqdata_conv_uc8_generic_x86_avx2 ( const uc8_t * arg0, uint16_t * arg1, unsigned arg2, const int32_t * arg3, int32_t * arg4, double * arg5, double * arg6 );
@@ -562,6 +564,7 @@ void starch_magnitude_power_uc8_lookup_unroll_4_x86_avx ( const uc8_t * arg0, ui
 int starch_upsample12_generic_x86_avx ( const int16_t * arg0, int arg1, uint8_t * arg2 );
 int starch_locate_preamble_generic_x86_avx ( const uint8_t * arg0, int arg1, unsigned arg2, uint8_t * arg3 );
 int starch_subtract_frame_generic_x86_avx ( const int16_t * arg0, int16_t * arg1, int arg2, int arg3, const uint8_t * arg4, int arg5, int arg6, float * arg7 );
+int32_t starch_timing_corr_sse42_x86_avx ( const uint8_t * arg0, const uint8_t * arg1, int arg2 );
 int32_t starch_timing_corr_generic_x86_avx ( const uint8_t * arg0, const uint8_t * arg1, int arg2 );
 void starch_weakest_bits_generic_x86_avx ( const uint8_t * arg0, const uint8_t * arg1, int arg2, int arg3, int * arg4, int * arg5 );
 void starch_iqdata_conv_uc8_generic_x86_avx ( const uc8_t * arg0, uint16_t * arg1, unsigned arg2, const int32_t * arg3, int32_t * arg4, double * arg5, double * arg6 );
@@ -600,6 +603,7 @@ void starch_magnitude_power_uc8_lookup_unroll_4_x86_sse42 ( const uc8_t * arg0, 
 int starch_upsample12_generic_x86_sse42 ( const int16_t * arg0, int arg1, uint8_t * arg2 );
 int starch_locate_preamble_generic_x86_sse42 ( const uint8_t * arg0, int arg1, unsigned arg2, uint8_t * arg3 );
 int starch_subtract_frame_generic_x86_sse42 ( const int16_t * arg0, int16_t * arg1, int arg2, int arg3, const uint8_t * arg4, int arg5, int arg6, float * arg7 );
+int32_t starch_timing_corr_sse42_x86_sse42 ( const uint8_t * arg0, const uint8_t * arg1, int arg2 );
 int32_t starch_timing_corr_generic_x86_sse42 ( const uint8_t * arg0, const uint8_t * arg1, int arg2 );
 void starch_weakest_bits_generic_x86_sse42 ( const uint8_t * arg0, const uint8_t * arg1, int arg2, int arg3, int * arg4, int * arg5 );
 void starch_iqdata_conv_uc8_generic_x86_sse42 ( const uc8_t * arg0, uint16_t * arg1, unsigned arg2, const int32_t * arg3, int32_t * arg4, double * arg5, double * arg6 );

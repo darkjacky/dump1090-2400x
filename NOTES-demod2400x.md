@@ -467,3 +467,27 @@ CPU seconds for the whole decoder with `--modeac --subtract --fix`, the best of 
 
 Only measured on this one processor, which also ran the SSE4.2 and AVX versions. AVX-512 gains little because it has
 256-bit units.
+
+### Other x86 extensions
+
+Measured on the same processor, which has nearly all of them. "Compiler" means that the code was only built with the flag.
+
+| Extension | Result |
+|---|---|
+| FMA, BMI1, BMI2, POPCNT in the AVX2 flavor (compiler) | nothing clearly better in the functions that take the time |
+| VBMI2, BITALG, VPOPCNTDQ, GFNI in the AVX-512 flavor (compiler) | nothing clearly better |
+| AVX-VNNI in `upsample12` | 6% faster (62.7 instead of 66.9 us), about 1% of the decoder. Not worth a flavor |
+| AVX512-VNNI for the Airspy filter | no gain over AVX2 (first version of the filter, 9.98 ms for both) |
+| PCLMULQDQ for the CRC | slower than the tables: 2.05 instead of 1.93 ns for 112 bits, 1.60 instead of 1.04 ns for 56 |
+| Everything (`-march=native`) for the whole program | 4 to 5% less CPU, but it then only runs on similar processors |
+
+Looking for these did find two places that had no x86 version, now written for AVX2 and SSE4.2 with the same results:
+
+| | Plain C | SSE4.2 | AVX2 |
+|---|---|---|---|
+| Airspy filter, 12 MS/s, 24 million samples (2 s) | 21.6 ms | 16.8 ms | 8.0 ms |
+| Airspy filter, 20 MS/s, 24 million samples (1.2 s) | 21.0 ms | 18.5 ms | 9.0 ms |
+| `timing_corr`, 112 bits | 90 ns | 68 ns | 34 ns |
+
+The filter (`airspy.c`) chooses by itself, not with starch, like its NEON version. The recordings above are already
+filtered, so those times don't include it.

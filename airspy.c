@@ -16,6 +16,11 @@
 #ifdef __ARM_NEON
 #include <arm_neon.h>
 #endif
+#if defined(__GNUC__) && defined(__x86_64__)
+#define AIRSPY_X86
+#include <immintrin.h>
+#include "cpu.h"
+#endif
 
 // The signal is at a quarter of the ADC rate, so mixing it to 0 multiplies the samples by
 // 1, -j, -1, j, ...: each one is needed for I or for Q only. Mixing, low-pass filter and
@@ -175,6 +180,107 @@ unsigned filterRun4(const int16_t * restrict coeffs, const uint16_t * restrict x
 }
 #endif
 
+#ifdef AIRSPY_X86
+// The phases, steps and mixer all start again after 12 outputs, for each of the sample rates. Negating
+// comes after rounding, as in filterRun()
+#define X86_PERIOD 12
+struct x86_plan {
+    int16_t c[X86_PERIOD][2][AIRSPY_MAX_TAPS] __attribute__((aligned(32)));     // for each of the 2 values of an output
+    int32_t negate[X86_PERIOD][2] __attribute__((aligned(16)));                 // 0 or -1
+    unsigned at[X86_PERIOD + 1];                                                // first tap
+};
+
+static void planX86(const struct airspy_state *s, struct x86_plan *p)
+{
+    unsigned phase = s->phase, turn = s->turn, at = 0;
+    for (unsigned o = 0; o < X86_PERIOD; o++) {
+        const int16_t *c = s->coeffs + phase * s->taps;
+        // Turn 0: re, im; 1: im, -re; 2: -re, -im; 3: -im, re. Even taps give re, odd ones im
+        for (unsigned v = 0; v < 2; v++) {
+            for (unsigned k = 0; k < s->taps; k++)
+                p->c[o][v][k] = (k & 1) == ((v + turn) & 1) ? c[k] : 0;
+            p->negate[o][v] = -(int32_t) (((turn + v) & 3) >= 2);
+        }
+        p->at[o] = at;
+        at += s->step[phase];
+        turn = (turn + s->step[phase]) & 3;
+        if (++phase == s->phases)
+            phase = 0;
+    }
+    p->at[X86_PERIOD] = at;
+}
+
+// The sums of outputs o and o + 1
+__attribute__((target("avx2"), always_inline))
+static inline __m128i sumsAvx2(const uint16_t * restrict x, const struct x86_plan * restrict p, unsigned o, unsigned taps)
+{
+    __m256i s[4];
+    for (unsigned j = 0; j < 4; j++) {
+        const uint16_t *in = x + p->at[o + j / 2];
+        const int16_t *c = p->c[o + j / 2][j & 1];
+        s[j] = _mm256_madd_epi16(_mm256_loadu_si256((const __m256i *) in), _mm256_load_si256((const __m256i *) c));
+        for (unsigned k = 16; k < taps; k += 16)
+            s[j] = _mm256_add_epi32(s[j], _mm256_madd_epi16(_mm256_loadu_si256((const __m256i *) (in + k)), _mm256_load_si256((const __m256i *) (c + k))));
+    }
+    const __m256i h = _mm256_hadd_epi32(_mm256_hadd_epi32(s[0], s[1]), _mm256_hadd_epi32(s[2], s[3]));
+    return _mm_add_epi32(_mm256_castsi256_si128(h), _mm256_extracti128_si256(h, 1));
+}
+
+__attribute__((target("sse4.2"), always_inline))
+static inline __m128i sumsSse42(const uint16_t * restrict x, const struct x86_plan * restrict p, unsigned o, unsigned taps)
+{
+    __m128i s[4];
+    for (unsigned j = 0; j < 4; j++) {
+        const uint16_t *in = x + p->at[o + j / 2];
+        const int16_t *c = p->c[o + j / 2][j & 1];
+        s[j] = _mm_madd_epi16(_mm_loadu_si128((const __m128i *) in), _mm_load_si128((const __m128i *) c));
+        for (unsigned k = 8; k < taps; k += 8)
+            s[j] = _mm_add_epi32(s[j], _mm_madd_epi16(_mm_loadu_si128((const __m128i *) (in + k)), _mm_load_si128((const __m128i *) (c + k))));
+    }
+    return _mm_hadd_epi32(_mm_hadd_epi32(s[0], s[1]), _mm_hadd_epi32(s[2], s[3]));
+}
+
+// filterRun() for whole periods, as long as possible: 4 outputs at a time
+#define X86_RUN(name, isa, sums) \
+__attribute__((target(isa), always_inline)) \
+static inline unsigned name ## Taps(const struct x86_plan * restrict p, const uint16_t * restrict x, unsigned pos, unsigned end, \
+                                    unsigned n, int16_t ** restrict outp, unsigned taps) \
+{ \
+    const __m128i round = _mm_set1_epi32(1 << (AIRSPY_SHIFT - 1)); \
+    const __m128i high = _mm_set1_epi16(2047), low = _mm_set1_epi16(-2048); \
+    const unsigned last = p->at[X86_PERIOD - 1]; \
+    int16_t *out = *outp; \
+    while (pos + last < end && pos + last + taps <= n) { \
+        for (unsigned o = 0; o < X86_PERIOD; o += 4, out += 8) { \
+            __m128i v[2]; \
+            for (unsigned j = 0; j < 2; j++) { \
+                const __m128i negate = _mm_load_si128((const __m128i *) p->negate[o + 2 * j]); \
+                v[j] = _mm_srai_epi32(_mm_add_epi32(sums(x + pos, p, o + 2 * j, taps), round), AIRSPY_SHIFT); \
+                v[j] = _mm_sub_epi32(_mm_xor_si128(v[j], negate), negate); \
+            } \
+            _mm_storeu_si128((__m128i *) out, _mm_max_epi16(_mm_min_epi16(_mm_packs_epi32(v[0], v[1]), high), low)); \
+        } \
+        pos += p->at[X86_PERIOD]; \
+    } \
+    *outp = out; \
+    return pos; \
+} \
+__attribute__((target(isa))) \
+static unsigned name(const struct airspy_state *s, const uint16_t *x, unsigned pos, unsigned end, unsigned n, int16_t **outp) \
+{ \
+    struct x86_plan p; \
+    planX86(s, &p); \
+    /* Constant sizes let the compiler unroll the filter */ \
+    switch (s->taps) { \
+    case 48: return name ## Taps(&p, x, pos, end, n, outp, 48); \
+    case 80: return name ## Taps(&p, x, pos, end, n, outp, 80); \
+    default: return name ## Taps(&p, x, pos, end, n, outp, 96); \
+    } \
+}
+X86_RUN(filterAvx2, "avx2", sumsAvx2)
+X86_RUN(filterSse42, "sse4.2", sumsSse42)
+#endif
+
 // All outputs whose first tap is before 'end' and that fit in the n samples at x. Returns the
 // position of the next output's first tap (can be more than n)
 static inline __attribute__((always_inline))
@@ -217,6 +323,13 @@ unsigned filterRun(struct airspy_state *s, const uint16_t * restrict x, unsigned
 
 static unsigned filter(struct airspy_state *s, const uint16_t *x, unsigned pos, unsigned end, unsigned n, int16_t **out)
 {
+#ifdef AIRSPY_X86
+    static int simd = -1;
+    if (simd < 0)
+        simd = cpu_supports_avx2() ? 2 : cpu_supports_sse42() ? 1 : 0;
+    if (simd && end - pos >= 1024 && pos < end)         // not for the few that start in the last call's samples
+        pos = (simd == 2 ? filterAvx2 : filterSse42)(s, x, pos, end, n, out);
+#endif
     // Constant sizes let the compiler unroll the filter
     switch (s->taps) {
     case 48: return filterRun(s, x, pos, end, n, out, 48, 1);

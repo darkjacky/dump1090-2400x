@@ -399,4 +399,63 @@ static inline void weakest_bits_x86(const uint8_t * restrict u, const uint8_t * 
     }
 }
 
+// The same steps for __m128i and __m256i. Magnitudes of log powers in 16-bit lanes: timing_mag[l % 16], shifted
+// down by n = 15 - l / 16 with rounding. A multiply by 2^(16 - n) has the result in its high half, and
+// the bit that rounds at the top of its low half. n = 0 needs no shift
+#define TIMING_V128(op) _mm_ ## op
+#define TIMING_V256(op) _mm256_ ## op
+#define TIMING_MAG(V, OR, AND, l, tables) ({ \
+        const __typeof__(l) none = V(set1_epi16)((short) 0x8000), h = V(srli_epi16)(l, 4); \
+        const __typeof__(l) f = OR(AND(l, V(set1_epi16)(15)), none); \
+        const __typeof__(l) m = OR(V(shuffle_epi8)((tables)[0], f), V(slli_epi16)(V(shuffle_epi8)((tables)[1], f), 8)); \
+        const __typeof__(l) by = OR(V(shuffle_epi8)((tables)[2], OR(h, none)), \
+                                    V(slli_epi16)(V(shuffle_epi8)((tables)[3], OR(h, none)), 8)); \
+        const __typeof__(l) shifted = V(add_epi16)(V(mulhi_epu16)(m, by), V(srli_epi16)(V(mullo_epi16)(m, by), 15)); \
+        V(blendv_epi8)(shifted, m, V(cmpeq_epi16)(h, V(set1_epi16)(15))); \
+    })
+
+// As the generic timing_corr
+static inline int32_t timing_corr_x86(const uint8_t * restrict u, const uint8_t * restrict msg, int bits)
+{
+    uint8_t t[4][16] __attribute__((aligned(16)));
+    for (int k = 0; k < 16; k++) {
+        const unsigned by = k < 15 ? 2U << k : 0;
+        t[0][k] = (uint8_t) timing_mag[k];
+        t[1][k] = (uint8_t) (timing_mag[k] >> 8);
+        t[2][k] = (uint8_t) by;
+        t[3][k] = (uint8_t) (by >> 8);
+    }
+    // The first chip minus the second for a 1, the other way for a 0. Minus 2^15, so that they fit in 16 bits
+#ifdef __AVX2__
+    __m256i tables[4], sum = _mm256_setzero_si256();
+    for (int k = 0; k < 4; k++)
+        tables[k] = _mm256_broadcastsi128_si256(_mm_load_si128((const __m128i *) t[k]));
+    const __m256i mask = _mm256_setr_epi32(128, 64, 32, 16, 8, 4, 2, 1);
+    for (int b = 0; b < bits; b += 8) {
+        const __m256i l = _mm256_cvtepu8_epi16(_mm_loadu_si128((const __m128i *) (u + 2 * b)));
+        const __m256i m = _mm256_xor_si256(TIMING_MAG(TIMING_V256, _mm256_or_si256, _mm256_and_si256, l, tables), _mm256_set1_epi16((short) 0x8000));
+        const __m256i zero = _mm256_cmpeq_epi32(_mm256_and_si256(_mm256_set1_epi32(msg[b >> 3]), mask), _mm256_setzero_si256());
+        const __m256i d = _mm256_madd_epi16(m, _mm256_set1_epi32((int32_t) 0xffff0001));
+        sum = _mm256_add_epi32(sum, _mm256_sub_epi32(_mm256_xor_si256(d, zero), zero));
+    }
+    return coh_hsum_epi32_128(_mm_add_epi32(_mm256_castsi256_si128(sum), _mm256_extracti128_si256(sum, 1)));
+#else
+    __m128i tables[4], sum = _mm_setzero_si128();
+    for (int k = 0; k < 4; k++)
+        tables[k] = _mm_load_si128((const __m128i *) t[k]);
+    for (int b = 0; b < bits; b += 4) {
+        const __m128i mask = b & 4 ? _mm_setr_epi32(8, 4, 2, 1) : _mm_setr_epi32(128, 64, 32, 16);
+        const __m128i l = _mm_cvtepu8_epi16(_mm_loadl_epi64((const __m128i *) (u + 2 * b)));
+        const __m128i m = _mm_xor_si128(TIMING_MAG(TIMING_V128, _mm_or_si128, _mm_and_si128, l, tables), _mm_set1_epi16((short) 0x8000));
+        const __m128i zero = _mm_cmpeq_epi32(_mm_and_si128(_mm_set1_epi32(msg[b >> 3]), mask), _mm_setzero_si128());
+        const __m128i d = _mm_madd_epi16(m, _mm_set1_epi32((int32_t) 0xffff0001));
+        sum = _mm_add_epi32(sum, _mm_sub_epi32(_mm_xor_si128(d, zero), zero));
+    }
+    return coh_hsum_epi32_128(sum);
+#endif
+}
+#undef TIMING_MAG
+#undef TIMING_V128
+#undef TIMING_V256
+
 #endif

@@ -59,4 +59,9 @@ void STARCH_IMPL(weakest_bits, sse42) (const uint8_t * restrict u, const uint8_t
     weakest_bits_x86(u, msg, bits, want, bit, c);
 }
 
+int32_t STARCH_IMPL(timing_corr, sse42) (const uint8_t * restrict u, const uint8_t * restrict msg, int bits)
+{
+    return timing_corr_x86(u, msg, bits);
+}
+
 #include "dsp/helpers/demod2400x_x86_end.h"
