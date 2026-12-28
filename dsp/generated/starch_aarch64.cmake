@@ -27,7 +27,7 @@
 
 set_source_files_properties(dsp/generated/flavor.armv8_neon_simd.c PROPERTIES COMPILE_OPTIONS "-march=armv8-a+simd;-ffast-math")
 
-set_source_files_properties(dsp/generated/flavor.armv8_2_neon_simd.c PROPERTIES COMPILE_OPTIONS "-march=armv8.2-a+simd+dotprod;-ffast-math")
+set_source_files_properties(dsp/generated/flavor.armv8_2_neon_simd.c PROPERTIES COMPILE_OPTIONS "-march=armv8.2-a+simd+dotprod+fp16;-ffast-math")
 
 set_source_files_properties(dsp/generated/flavor.generic.c PROPERTIES COMPILE_OPTIONS "")
 

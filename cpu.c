@@ -70,9 +70,10 @@ int cpu_supports_armv8_simd(void)
 
 int cpu_supports_armv8_2_simd(void)
 {
-#if defined(HAVE_ARM64_AUXV) && defined(HWCAP_ASIMDRDM) && defined(HWCAP_ASIMDDP)
+#if defined(HAVE_ARM64_AUXV) && defined(HWCAP_ASIMDRDM) && defined(HWCAP_ASIMDDP) && defined(HWCAP_ASIMDHP)
     unsigned long hwcaps = getauxval(AT_HWCAP);
-    return (hwcaps & HWCAP_ASIMD) && (hwcaps & HWCAP_ASIMDRDM) && (hwcaps & HWCAP_ASIMDDP);
+    return (hwcaps & HWCAP_ASIMD) && (hwcaps & HWCAP_ASIMDRDM) && (hwcaps & HWCAP_ASIMDDP) &&
+        (hwcaps & HWCAP_ASIMDHP);
 #else
     return 0;
 #endif

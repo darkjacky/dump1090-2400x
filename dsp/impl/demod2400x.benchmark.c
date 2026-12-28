@@ -103,6 +103,27 @@ void STARCH_BENCHMARK(upsample12) (void)
     free(out);
 }
 
+// The ARMv8.2 version rounds up to 6 products instead of one sum, and has the power in half precision: is
+// 'value' possible for output k with filter outputs that are 3 off, and a power that is 1/512 off?
+static bool upsample_near(const int16_t *in, int len, size_t k, unsigned value)
+{
+    const size_t stride = NU_STRIDE(NU_SAMP(len)), o = 6 * (k % stride) + k / stride;
+    const size_t n = o / 5, c = o % 5;
+    if (k >= 6 * stride || n + 8 > (size_t) len)
+        return false;
+    int64_t low = 0, high = 0;
+    for (int q = 0; q < 2; ++q) {
+        int64_t s = 0;
+        for (int j = 0; j < 8; ++j)
+            s += (int64_t) upsample_coeffs[c][j] * in[2 * (n + j) + q];
+        s = (s + UPSAMPLE_ROUND) >> UPSAMPLE_SHIFT;
+        s = s < 0 ? -s : s;
+        low += s > 3 ? (s - 3) * (s - 3) : 0;
+        high += (s + 3) * (s + 3);
+    }
+    return value >= demod_log8((uint32_t) (low - low / 512)) && value <= demod_log8((uint32_t) (high + high / 512));
+}
+
 bool STARCH_BENCHMARK_VERIFY(upsample12) (const int16_t *in, int len, uint8_t *out)
 {
     size_t size = demod2400x_upsample_size(len);
@@ -139,7 +160,7 @@ bool STARCH_BENCHMARK_VERIFY(upsample12) (const int16_t *in, int len, uint8_t *o
     }
 
     for (size_t k = 0; k < size && okay; ++k) {
-        if (out[k] != ref[k]) {
+        if (out[k] != ref[k] && !upsample_near(in, len, k, out[k])) {
             fprintf(stderr, "verification failed: out[%zu]=%u, expected %u\n", k, out[k], ref[k]);
             okay = false;
             break;

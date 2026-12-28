@@ -2,7 +2,7 @@
 //
 // demod2400x.neon.c: DEMOD_2400X input conversion, upsampler and preamble search, ARM NEON.
 // Built for both 32-bit (armv7a_neon_vfpv4) and 64-bit (armv8_neon_simd) ARM, and again for 64-bit
-// processors with the RDM and dot product extensions (armv8_2_neon_simd), such as the Raspberry Pi 5's.
+// processors with the RDM, dot product and half precision extensions (armv8_2_neon_simd), such as the Raspberry Pi 5's.
 //
 // This file is free software: you may copy, redistribute and/or modify it
 // under the terms of the GNU General Public License as published by the
@@ -279,6 +279,66 @@ void upsample_fast8_neon(const int16x8x2_t lo, const int16x8x2_t hi, const upsam
                            log4_rounded_neon(vraddhn_s32(i.p2[1], zero), vraddhn_s32(q.p2[1], zero)));
 }
 
+// With RDM and half precision, upsample12() has 8 lanes everywhere. The results aren't bit-identical
+#if defined(__ARM_FEATURE_QRDMX) && defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC)
+#define UPSAMPLE_F16
+#endif
+
+#ifdef UPSAMPLE_F16
+// The same with 16-bit sums, 8 lanes for each multiply: (2s) / 32 for each phase, where every product is
+// rounded instead of only the sum. That's at most 3 from upsample_fast8_neon() on a scale of 32768
+static inline __attribute__((always_inline))
+void upsample_rdm_sums_neon(const int16x8_t x0, const int16x8_t x1, const int16x8_t x2, const int16x8_t x3,
+                            const int16x8_t x4, const int16x8_t x5, const int16x8_t x6, const int16x8_t x7,
+                            const int16x8_t a, const int16x8_t b, int16x8_t * restrict r)
+{
+    const int16x8_t u0 = vaddq_s16(x0, x7), u1 = vaddq_s16(x1, x6), u2 = vaddq_s16(x2, x5);
+    const int16x8_t v0 = vsubq_s16(x0, x7), v1 = vsubq_s16(x1, x6), v2 = vsubq_s16(x2, x5);
+    const int16x8_t u3 = vshlq_n_s16(vaddq_s16(x3, x4), 3), v3 = vshlq_n_s16(vsubq_s16(x3, x4), 2);
+    const int16x8_t d = vsubq_s16(u1, vaddq_s16(u2, u2));
+    const int16x8_t s02 = vaddq_s16(u0, u2), e = vaddq_s16(vaddq_s16(s02, s02), u0);
+    const int16x8_t t = vsubq_s16(v1, vshlq_n_s16(v2, 2));
+    const int16x8_t w0 = vsubq_s16(t, v0), w1 = vsubq_s16(t, v2);
+#define MUL(x, c, l) vqrdmulhq_laneq_s16(x, c, l)
+#define MLA(s, x, c, l) vqrdmlahq_laneq_s16(s, x, c, l)
+    const int16x8_t p0 = MLA(MLA(MUL(d, a, 0), u3, a, 4), e, a, 3);
+    const int16x8_t p1 = MLA(MLA(MLA(MUL(d, a, 1), u3, a, 5), u0, a, 7), u2, a, 3);
+    const int16x8_t p2 = MLA(MLA(MUL(d, a, 2), u3, a, 6), u0, b, 2);
+    const int16x8_t m0 = MLA(MUL(v3, b, 0), w0, b, 3);
+    const int16x8_t m1 = MLA(MUL(v3, b, 1), w1, b, 3);
+#undef MUL
+#undef MLA
+    r[0] = vaddq_s16(p0, m0);
+    r[4] = vsubq_s16(p0, m0);
+    r[1] = vaddq_s16(p1, m1);
+    r[3] = vsubq_s16(p1, m1);
+    r[2] = p2;
+}
+
+// demod_log8() of 8 filter outputs, from the bits of a half precision float: P / 2^16, which has 5 bits of
+// exponent and 10 of mantissa. Without the + 1, and less precise for P < 4
+static inline __attribute__((always_inline))
+uint8x8_t log8_f16_neon(const int16x8_t si, const int16x8_t sq)
+{
+    const float16x8_t i = vcvtq_n_f16_s16(si, 8), q = vcvtq_n_f16_s16(sq, 8);
+    const uint16x8_t bits = vreinterpretq_u16_f16(vfmaq_f16(vmulq_f16(i, i), q, q));
+    return vadd_u8(vshrn_n_u16(bits, 7), vdup_n_u8(8));     // 8 (e - 15 + 16) = 8 e + 8
+}
+
+static inline __attribute__((always_inline))
+void upsample_rdm8_neon(const int16x8x2_t lo, const int16x8x2_t hi, const int16x8_t a, const int16x8_t b,
+                        uint8x8_t * restrict ph)
+{
+    int16x8_t i[5], q[5];
+#define X(c, n) vextq_s16(lo.val[c], hi.val[c], n)
+    upsample_rdm_sums_neon(lo.val[0], X(0, 1), X(0, 2), X(0, 3), X(0, 4), X(0, 5), X(0, 6), X(0, 7), a, b, i);
+    upsample_rdm_sums_neon(lo.val[1], X(1, 1), X(1, 2), X(1, 3), X(1, 4), X(1, 5), X(1, 6), X(1, 7), a, b, q);
+#undef X
+    for (int c = 0; c < 5; c++)
+        ph[c] = log8_f16_neon(i[c], q[c]);
+}
+#endif
+
 // out[5*w + c] = ph[c][w], w = 0..7 (writes 43 bytes, 40 used). ARMv7 has no 16-byte table
 // lookup, and it is slow on a Cortex-A72 (5 cycles for 3 registers), so a partial transpose: vtrn.8 then vtrn.16 give [c0 c1 c2 c3] of windows k and
 // k + 4 in one register; ph[4] shifted by 8k (as 32-bit lanes) puts c4 of the same windows at
@@ -341,6 +401,13 @@ int STARCH_IMPL(upsample12, neon) (const int16_t * restrict in, int len, uint8_t
    upsample_mirror_coeffs(pc4, mc4);
    const int fast = mirrored && !memcmp(pc4, upsample_fast_pc, sizeof(pc4)) && !memcmp(mc4, upsample_fast_mc, sizeof(mc4));
    const upsample_fast_coeffs_neon_t fk = upsample_fast_coeffs_neon();
+#ifdef UPSAMPLE_F16
+   static const int16_t rk[16] = { 7 << 10, 19 << 10, 24 << 10, -(1 << 10), 140 << 7, 156 << 7, 162 << 7, -(8 << 10),
+                                   112 << 8, 62 << 8, -(10 << 10), 1 << 10, 0, 0, 0, 0 };
+   int16x8_t ra = vld1q_s16(rk), rb = vld1q_s16(rk + 8);
+   __asm__ ("" : "+w" (ra), "+w" (rb));
+   (void) fk;
+#endif
    int16x4_t pc[3], mc[3];
    for (int c = 0; c < 3; c++) {
        pc[c] = vld1_s16(pc4[c]);
@@ -357,7 +424,11 @@ int STARCH_IMPL(upsample12, neon) (const int16_t * restrict in, int len, uint8_t
            for (int w = 0; w < UPSAMPLE_BLOCK; w += 8) {
                uint8x8_t ph[5];
                const int16x8x2_t hi = vld2q_s16(in + 2 * (n + w + 8));
+#ifdef UPSAMPLE_F16
+               upsample_rdm8_neon(lo, hi, ra, rb, ph);
+#else
                upsample_fast8_neon(lo, hi, fk, ph);
+#endif
                interleave5_u8x8_neon(ph, tmp + 5 * w);
                lo = hi;
            }

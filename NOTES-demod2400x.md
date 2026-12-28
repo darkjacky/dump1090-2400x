@@ -394,23 +394,38 @@ linked a stub library (not committed).
 
 ## ARMv8.2 versions (Raspberry Pi 5)
 
-`armv8_2_neon_simd` is the same NEON code, built for processors with the RDM (`asimdrdm`) and dot product
-(`asimddp`) extensions. Two functions use them; for the others only the compiler options differ. The results are
-bit-identical (`starch-benchmark -V`). A Raspberry Pi 4 has neither extension and skips these versions.
+`armv8_2_neon_simd` is the same NEON code, built for processors with the RDM (`asimdrdm`), dot product
+(`asimddp`) and half precision (`asimdhp`) extensions. Three functions use them; for the others only the compiler
+options differ, and they are equally fast. A Raspberry Pi 4 has none of these extensions and skips these versions.
 
 On a Raspberry Pi 5 (Cortex-A76, 3 GHz, gcc 15.2), ns per call, NEON:
 
 | | ARMv8 | ARMv8.2 | Uses |
 |---|---|---|---|
-| `coherent_decode`, full | 1814 | 1811 | RDM |
+| `upsample12` | 824,400 | 698,400 | RDM, half precision |
 | `decode_bits`, 7 bytes | 21 | 19 | dot product |
-| `upsample12` | 824,161 | 824,160 | |
-| `locate_preamble` | 379,689 | 382,216 | |
-| `iqdata_conv_uc8` | 240,483 | 240,489 | |
-| `weakest_bits` | 261 | 256 | |
+| `coherent_decode`, full | 1814 | 1811 | RDM |
 
-So there is hardly anything to gain on a Raspberry Pi 5, and the default order still puts the ARMv8 versions
-first. A wisdom file can select the others where `starch-benchmark` shows they are faster.
+`upsample12` has 8 lanes everywhere, instead of 4 for the sums and the logarithm. It isn't bit-identical: each
+product is rounded instead of only their sum, and the power has 11 significant bits. `starch-benchmark -V` checks that
+each value is one that such a small difference can give. All others are bit-identical.
 
-Not used: `crc32` (other polynomials than Mode S), half precision (`fphp`, `asimdhp`: not accurate enough for the
-same results), `aes`, `sha1`, `sha2`, `atomics`, `lrcpc` and `dcpop`. `pmull` could do the Mode S CRC; not tried.
+The whole decoder with this `upsample12`, with `--modeac --subtract --fix`, on parts of recordings:
+
+| | CPU | Lines before | after | Different messages before | after |
+|---|---|---|---|---|---|
+| Airspy, 1 | -1.9% | 34,771 | 34,784 | 10,348 | 10,353 |
+| Airspy, 2 | -1.9% | 35,287 | 35,291 | 10,388 | 10,392 |
+| 2.4 MS/s, 1 | -2.9% | 63,317 | 63,328 | 16,307 | 16,304 |
+| 2.4 MS/s, 2 | -3.2% | 62,281 | 62,293 | 16,339 | 16,345 |
+| 2.4 MS/s, 3 | -3.4% | 38,750 | 38,747 | 11,022 | 11,025 |
+
+The default order still puts the ARMv8 versions first, so a wisdom file has to select these, for example with
+
+    upsample12                               neon_armv8_2_neon_simd
+    decode_bits                              neon_armv8_2_neon_simd
+
+Tried, without a gain: a logarithm from the number of leading zeros (20% slower `upsample12`), the 16-bit sums with
+the old logarithm (3% faster), the Airspy filter and the whole program compiled for the Cortex-A76 (equally fast).
+Not used: `crc32` (other polynomials than Mode S), `aes`, `sha1`, `sha2`, `atomics`, `lrcpc` and `dcpop`. `pmull`
+could do the Mode S CRC, but that takes only about 1% of the time; not tried.

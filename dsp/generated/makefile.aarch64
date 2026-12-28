@@ -30,7 +30,7 @@ dsp/generated/flavor.armv8_neon_simd.o: dsp/generated/flavor.armv8_neon_simd.c d
 
 dsp/generated/flavor.armv8_2_neon_simd.o: dsp/generated/flavor.armv8_2_neon_simd.c dsp/generated/starch.h dsp/impl/count_above_u16.generic.c dsp/impl/count_above_u16.neon.c dsp/impl/demod2400x.generic.c dsp/impl/demod2400x.neon.c dsp/impl/magnitude_power_uc8.generic.c dsp/impl/magnitude_power_uc8.neon.c dsp/impl/magnitude_sc16.generic.c dsp/impl/magnitude_sc16.neon.c dsp/impl/magnitude_sc16q11.generic.c dsp/impl/magnitude_sc16q11.neon.c dsp/impl/magnitude_uc8.generic.c dsp/impl/magnitude_uc8.neon.c dsp/impl/mean_power_u16.generic.c dsp/impl/mean_power_u16.neon.c dsp/impl/repair2400x.generic.c dsp/impl/repair2400x.neon.c dsp/impl/subtract2400x.generic.c
 	@$(MKDIR_P) $(dir $(STARCH_OBJ_PATH)dsp/generated/flavor.armv8_2_neon_simd.o)
-	$(STARCH_COMPILE) $(STARCH_CFLAGS) -march=armv8.2-a+simd+dotprod -ffast-math dsp/generated/flavor.armv8_2_neon_simd.c -o $(STARCH_OBJ_PATH)dsp/generated/flavor.armv8_2_neon_simd.o
+	$(STARCH_COMPILE) $(STARCH_CFLAGS) -march=armv8.2-a+simd+dotprod+fp16 -ffast-math dsp/generated/flavor.armv8_2_neon_simd.c -o $(STARCH_OBJ_PATH)dsp/generated/flavor.armv8_2_neon_simd.o
 
 dsp/generated/flavor.generic.o: dsp/generated/flavor.generic.c dsp/generated/starch.h dsp/impl/count_above_u16.generic.c dsp/impl/demod2400x.generic.c dsp/impl/magnitude_power_uc8.generic.c dsp/impl/magnitude_sc16.generic.c dsp/impl/magnitude_sc16q11.generic.c dsp/impl/magnitude_uc8.generic.c dsp/impl/mean_power_u16.generic.c dsp/impl/repair2400x.generic.c dsp/impl/subtract2400x.generic.c
 	@$(MKDIR_P) $(dir $(STARCH_OBJ_PATH)dsp/generated/flavor.generic.o)

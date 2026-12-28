@@ -84,8 +84,8 @@ armv8_neon_simd = gen.add_flavor(
     test_function = 'cpu_supports_armv8_simd')
 armv8_2_neon_simd = gen.add_flavor(
     name = 'armv8_2_neon_simd',
-    description = 'ARMv8.2-A, NEON, SIMD, RDM, dot product',
-    compile_flags = ['-march=armv8.2-a+simd+dotprod', '-ffast-math'],
+    description = 'ARMv8.2-A, NEON, SIMD, RDM, dot product, half precision',
+    compile_flags = ['-march=armv8.2-a+simd+dotprod+fp16', '-ffast-math'],
     test_function = 'cpu_supports_armv8_2_simd')
 gen.add_flavor(
     name = 'x86_avx2',
