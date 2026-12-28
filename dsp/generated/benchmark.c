@@ -2045,11 +2045,29 @@ static void starch_benchmark_usage(const char *argv0)
             "generic",
             1 ? "supported" : "not supported");
 #endif
+#ifdef STARCH_FLAVOR_X86_AVX512
+    fprintf(stderr,
+            "  %-15s  %s\n",
+            "x86_avx512",
+            cpu_supports_avx512() ? "supported" : "not supported");
+#endif
 #ifdef STARCH_FLAVOR_X86_AVX2
     fprintf(stderr,
             "  %-15s  %s\n",
             "x86_avx2",
             cpu_supports_avx2() ? "supported" : "not supported");
+#endif
+#ifdef STARCH_FLAVOR_X86_AVX
+    fprintf(stderr,
+            "  %-15s  %s\n",
+            "x86_avx",
+            cpu_supports_avx() ? "supported" : "not supported");
+#endif
+#ifdef STARCH_FLAVOR_X86_SSE42
+    fprintf(stderr,
+            "  %-15s  %s\n",
+            "x86_sse42",
+            cpu_supports_sse42() ? "supported" : "not supported");
 #endif
 
       fprintf(stderr,

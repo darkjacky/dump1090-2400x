@@ -24,9 +24,21 @@ STARCH_CFLAGS := -DSTARCH_MIX_X86
 
 
 
+dsp/generated/flavor.x86_avx512.o: dsp/generated/flavor.x86_avx512.c dsp/generated/starch.h dsp/impl/count_above_u16.generic.c dsp/impl/demod2400x.avx2.c dsp/impl/demod2400x.avx512.c dsp/impl/demod2400x.generic.c dsp/impl/magnitude_power_uc8.generic.c dsp/impl/magnitude_sc16.generic.c dsp/impl/magnitude_sc16q11.generic.c dsp/impl/magnitude_uc8.generic.c dsp/impl/mean_power_u16.generic.c dsp/impl/repair2400x.generic.c dsp/impl/subtract2400x.generic.c
+	@$(MKDIR_P) $(dir $(STARCH_OBJ_PATH)dsp/generated/flavor.x86_avx512.o)
+	$(STARCH_COMPILE) $(STARCH_CFLAGS) -mavx2 -mfma -mavx512f -mavx512bw -mavx512dq -mavx512vl -mavx512vbmi -mavx512vnni -ffast-math dsp/generated/flavor.x86_avx512.c -o $(STARCH_OBJ_PATH)dsp/generated/flavor.x86_avx512.o
+
 dsp/generated/flavor.x86_avx2.o: dsp/generated/flavor.x86_avx2.c dsp/generated/starch.h dsp/impl/count_above_u16.generic.c dsp/impl/demod2400x.avx2.c dsp/impl/demod2400x.generic.c dsp/impl/magnitude_power_uc8.generic.c dsp/impl/magnitude_sc16.generic.c dsp/impl/magnitude_sc16q11.generic.c dsp/impl/magnitude_uc8.generic.c dsp/impl/mean_power_u16.generic.c dsp/impl/repair2400x.generic.c dsp/impl/subtract2400x.generic.c
 	@$(MKDIR_P) $(dir $(STARCH_OBJ_PATH)dsp/generated/flavor.x86_avx2.o)
 	$(STARCH_COMPILE) $(STARCH_CFLAGS) -mavx2 -ffast-math dsp/generated/flavor.x86_avx2.c -o $(STARCH_OBJ_PATH)dsp/generated/flavor.x86_avx2.o
+
+dsp/generated/flavor.x86_avx.o: dsp/generated/flavor.x86_avx.c dsp/generated/starch.h dsp/impl/count_above_u16.generic.c dsp/impl/demod2400x.sse42.c dsp/impl/demod2400x.generic.c dsp/impl/magnitude_power_uc8.generic.c dsp/impl/magnitude_sc16.generic.c dsp/impl/magnitude_sc16q11.generic.c dsp/impl/magnitude_uc8.generic.c dsp/impl/mean_power_u16.generic.c dsp/impl/repair2400x.generic.c dsp/impl/subtract2400x.generic.c
+	@$(MKDIR_P) $(dir $(STARCH_OBJ_PATH)dsp/generated/flavor.x86_avx.o)
+	$(STARCH_COMPILE) $(STARCH_CFLAGS) -mavx -ffast-math dsp/generated/flavor.x86_avx.c -o $(STARCH_OBJ_PATH)dsp/generated/flavor.x86_avx.o
+
+dsp/generated/flavor.x86_sse42.o: dsp/generated/flavor.x86_sse42.c dsp/generated/starch.h dsp/impl/count_above_u16.generic.c dsp/impl/demod2400x.sse42.c dsp/impl/demod2400x.generic.c dsp/impl/magnitude_power_uc8.generic.c dsp/impl/magnitude_sc16.generic.c dsp/impl/magnitude_sc16q11.generic.c dsp/impl/magnitude_uc8.generic.c dsp/impl/mean_power_u16.generic.c dsp/impl/repair2400x.generic.c dsp/impl/subtract2400x.generic.c
+	@$(MKDIR_P) $(dir $(STARCH_OBJ_PATH)dsp/generated/flavor.x86_sse42.o)
+	$(STARCH_COMPILE) $(STARCH_CFLAGS) -msse4.2 -ffast-math dsp/generated/flavor.x86_sse42.c -o $(STARCH_OBJ_PATH)dsp/generated/flavor.x86_sse42.o
 
 dsp/generated/flavor.generic.o: dsp/generated/flavor.generic.c dsp/generated/starch.h dsp/impl/count_above_u16.generic.c dsp/impl/demod2400x.generic.c dsp/impl/magnitude_power_uc8.generic.c dsp/impl/magnitude_sc16.generic.c dsp/impl/magnitude_sc16q11.generic.c dsp/impl/magnitude_uc8.generic.c dsp/impl/mean_power_u16.generic.c dsp/impl/repair2400x.generic.c dsp/impl/subtract2400x.generic.c
 	@$(MKDIR_P) $(dir $(STARCH_OBJ_PATH)dsp/generated/flavor.generic.o)
@@ -37,7 +49,7 @@ dsp/generated/dispatcher.o: dsp/generated/dispatcher.c dsp/generated/starch.h
 	@$(MKDIR_P) $(dir $(STARCH_OBJ_PATH)dsp/generated/dispatcher.o)
 	$(STARCH_COMPILE) $(STARCH_CFLAGS) dsp/generated/dispatcher.c -o $(STARCH_OBJ_PATH)dsp/generated/dispatcher.o
 
-STARCH_OBJS := dsp/generated/flavor.x86_avx2.o dsp/generated/flavor.generic.o dsp/generated/dispatcher.o
+STARCH_OBJS := dsp/generated/flavor.x86_avx512.o dsp/generated/flavor.x86_avx2.o dsp/generated/flavor.x86_avx.o dsp/generated/flavor.x86_sse42.o dsp/generated/flavor.generic.o dsp/generated/dispatcher.o
 
 
 dsp/generated/benchmark.o: dsp/generated/benchmark.c dsp/generated/starch.h dsp/impl/count_above_u16.benchmark.c dsp/impl/demod2400x.benchmark.c dsp/impl/magnitude_power_uc8.benchmark.c dsp/impl/magnitude_sc16.benchmark.c dsp/impl/magnitude_sc16q11.benchmark.c dsp/impl/magnitude_uc8.benchmark.c dsp/impl/mean_power_u16.benchmark.c dsp/impl/repair2400x.benchmark.c

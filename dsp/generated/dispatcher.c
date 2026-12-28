@@ -92,9 +92,15 @@ starch_coherent_decode_regentry starch_coherent_decode_registry[] = {
 #endif /* STARCH_MIX_GENERIC */
   
 #ifdef STARCH_MIX_X86
-    { 0, "avx2_x86_avx2", "x86_avx2", starch_coherent_decode_avx2_x86_avx2, cpu_supports_avx2 },
-    { 1, "generic_x86_avx2", "x86_avx2", starch_coherent_decode_generic_x86_avx2, cpu_supports_avx2 },
-    { 2, "generic_generic", "generic", starch_coherent_decode_generic_generic, NULL },
+    { 0, "avx2_x86_avx512", "x86_avx512", starch_coherent_decode_avx2_x86_avx512, cpu_supports_avx512 },
+    { 1, "avx2_x86_avx2", "x86_avx2", starch_coherent_decode_avx2_x86_avx2, cpu_supports_avx2 },
+    { 2, "sse42_x86_avx", "x86_avx", starch_coherent_decode_sse42_x86_avx, cpu_supports_avx },
+    { 3, "sse42_x86_sse42", "x86_sse42", starch_coherent_decode_sse42_x86_sse42, cpu_supports_sse42 },
+    { 4, "generic_x86_avx512", "x86_avx512", starch_coherent_decode_generic_x86_avx512, cpu_supports_avx512 },
+    { 5, "generic_x86_avx2", "x86_avx2", starch_coherent_decode_generic_x86_avx2, cpu_supports_avx2 },
+    { 6, "generic_x86_avx", "x86_avx", starch_coherent_decode_generic_x86_avx, cpu_supports_avx },
+    { 7, "generic_x86_sse42", "x86_sse42", starch_coherent_decode_generic_x86_sse42, cpu_supports_sse42 },
+    { 8, "generic_generic", "generic", starch_coherent_decode_generic_generic, NULL },
 #endif /* STARCH_MIX_X86 */
     { 0, NULL, NULL, NULL, NULL }
 };
@@ -172,8 +178,11 @@ starch_count_above_u16_regentry starch_count_above_u16_registry[] = {
 #endif /* STARCH_MIX_GENERIC */
   
 #ifdef STARCH_MIX_X86
-    { 0, "generic_x86_avx2", "x86_avx2", starch_count_above_u16_generic_x86_avx2, cpu_supports_avx2 },
-    { 1, "generic_generic", "generic", starch_count_above_u16_generic_generic, NULL },
+    { 0, "generic_x86_avx512", "x86_avx512", starch_count_above_u16_generic_x86_avx512, cpu_supports_avx512 },
+    { 1, "generic_x86_avx2", "x86_avx2", starch_count_above_u16_generic_x86_avx2, cpu_supports_avx2 },
+    { 2, "generic_x86_avx", "x86_avx", starch_count_above_u16_generic_x86_avx, cpu_supports_avx },
+    { 3, "generic_x86_sse42", "x86_sse42", starch_count_above_u16_generic_x86_sse42, cpu_supports_sse42 },
+    { 4, "generic_generic", "generic", starch_count_above_u16_generic_generic, NULL },
 #endif /* STARCH_MIX_X86 */
     { 0, NULL, NULL, NULL, NULL }
 };
@@ -251,9 +260,15 @@ starch_decode_bits_regentry starch_decode_bits_registry[] = {
 #endif /* STARCH_MIX_GENERIC */
   
 #ifdef STARCH_MIX_X86
-    { 0, "avx2_x86_avx2", "x86_avx2", starch_decode_bits_avx2_x86_avx2, cpu_supports_avx2 },
-    { 1, "generic_x86_avx2", "x86_avx2", starch_decode_bits_generic_x86_avx2, cpu_supports_avx2 },
-    { 2, "generic_generic", "generic", starch_decode_bits_generic_generic, NULL },
+    { 0, "avx2_x86_avx512", "x86_avx512", starch_decode_bits_avx2_x86_avx512, cpu_supports_avx512 },
+    { 1, "avx2_x86_avx2", "x86_avx2", starch_decode_bits_avx2_x86_avx2, cpu_supports_avx2 },
+    { 2, "sse42_x86_avx", "x86_avx", starch_decode_bits_sse42_x86_avx, cpu_supports_avx },
+    { 3, "sse42_x86_sse42", "x86_sse42", starch_decode_bits_sse42_x86_sse42, cpu_supports_sse42 },
+    { 4, "generic_x86_avx512", "x86_avx512", starch_decode_bits_generic_x86_avx512, cpu_supports_avx512 },
+    { 5, "generic_x86_avx2", "x86_avx2", starch_decode_bits_generic_x86_avx2, cpu_supports_avx2 },
+    { 6, "generic_x86_avx", "x86_avx", starch_decode_bits_generic_x86_avx, cpu_supports_avx },
+    { 7, "generic_x86_sse42", "x86_sse42", starch_decode_bits_generic_x86_sse42, cpu_supports_sse42 },
+    { 8, "generic_generic", "generic", starch_decode_bits_generic_generic, NULL },
 #endif /* STARCH_MIX_X86 */
     { 0, NULL, NULL, NULL, NULL }
 };
@@ -331,9 +346,16 @@ starch_iqdata_conv_sc16_regentry starch_iqdata_conv_sc16_registry[] = {
 #endif /* STARCH_MIX_GENERIC */
   
 #ifdef STARCH_MIX_X86
-    { 0, "avx2_x86_avx2", "x86_avx2", starch_iqdata_conv_sc16_avx2_x86_avx2, cpu_supports_avx2 },
-    { 1, "generic_x86_avx2", "x86_avx2", starch_iqdata_conv_sc16_generic_x86_avx2, cpu_supports_avx2 },
-    { 2, "generic_generic", "generic", starch_iqdata_conv_sc16_generic_generic, NULL },
+    { 0, "avx512_x86_avx512", "x86_avx512", starch_iqdata_conv_sc16_avx512_x86_avx512, cpu_supports_avx512 },
+    { 1, "avx2_x86_avx512", "x86_avx512", starch_iqdata_conv_sc16_avx2_x86_avx512, cpu_supports_avx512 },
+    { 2, "avx2_x86_avx2", "x86_avx2", starch_iqdata_conv_sc16_avx2_x86_avx2, cpu_supports_avx2 },
+    { 3, "sse42_x86_avx", "x86_avx", starch_iqdata_conv_sc16_sse42_x86_avx, cpu_supports_avx },
+    { 4, "sse42_x86_sse42", "x86_sse42", starch_iqdata_conv_sc16_sse42_x86_sse42, cpu_supports_sse42 },
+    { 5, "generic_x86_avx512", "x86_avx512", starch_iqdata_conv_sc16_generic_x86_avx512, cpu_supports_avx512 },
+    { 6, "generic_x86_avx2", "x86_avx2", starch_iqdata_conv_sc16_generic_x86_avx2, cpu_supports_avx2 },
+    { 7, "generic_x86_avx", "x86_avx", starch_iqdata_conv_sc16_generic_x86_avx, cpu_supports_avx },
+    { 8, "generic_x86_sse42", "x86_sse42", starch_iqdata_conv_sc16_generic_x86_sse42, cpu_supports_sse42 },
+    { 9, "generic_generic", "generic", starch_iqdata_conv_sc16_generic_generic, NULL },
 #endif /* STARCH_MIX_X86 */
     { 0, NULL, NULL, NULL, NULL }
 };
@@ -411,9 +433,16 @@ starch_iqdata_conv_sc16q11_regentry starch_iqdata_conv_sc16q11_registry[] = {
 #endif /* STARCH_MIX_GENERIC */
   
 #ifdef STARCH_MIX_X86
-    { 0, "avx2_x86_avx2", "x86_avx2", starch_iqdata_conv_sc16q11_avx2_x86_avx2, cpu_supports_avx2 },
-    { 1, "generic_x86_avx2", "x86_avx2", starch_iqdata_conv_sc16q11_generic_x86_avx2, cpu_supports_avx2 },
-    { 2, "generic_generic", "generic", starch_iqdata_conv_sc16q11_generic_generic, NULL },
+    { 0, "avx512_x86_avx512", "x86_avx512", starch_iqdata_conv_sc16q11_avx512_x86_avx512, cpu_supports_avx512 },
+    { 1, "avx2_x86_avx512", "x86_avx512", starch_iqdata_conv_sc16q11_avx2_x86_avx512, cpu_supports_avx512 },
+    { 2, "avx2_x86_avx2", "x86_avx2", starch_iqdata_conv_sc16q11_avx2_x86_avx2, cpu_supports_avx2 },
+    { 3, "sse42_x86_avx", "x86_avx", starch_iqdata_conv_sc16q11_sse42_x86_avx, cpu_supports_avx },
+    { 4, "sse42_x86_sse42", "x86_sse42", starch_iqdata_conv_sc16q11_sse42_x86_sse42, cpu_supports_sse42 },
+    { 5, "generic_x86_avx512", "x86_avx512", starch_iqdata_conv_sc16q11_generic_x86_avx512, cpu_supports_avx512 },
+    { 6, "generic_x86_avx2", "x86_avx2", starch_iqdata_conv_sc16q11_generic_x86_avx2, cpu_supports_avx2 },
+    { 7, "generic_x86_avx", "x86_avx", starch_iqdata_conv_sc16q11_generic_x86_avx, cpu_supports_avx },
+    { 8, "generic_x86_sse42", "x86_sse42", starch_iqdata_conv_sc16q11_generic_x86_sse42, cpu_supports_sse42 },
+    { 9, "generic_generic", "generic", starch_iqdata_conv_sc16q11_generic_generic, NULL },
 #endif /* STARCH_MIX_X86 */
     { 0, NULL, NULL, NULL, NULL }
 };
@@ -491,9 +520,16 @@ starch_iqdata_conv_uc8_regentry starch_iqdata_conv_uc8_registry[] = {
 #endif /* STARCH_MIX_GENERIC */
   
 #ifdef STARCH_MIX_X86
-    { 0, "avx2_x86_avx2", "x86_avx2", starch_iqdata_conv_uc8_avx2_x86_avx2, cpu_supports_avx2 },
-    { 1, "generic_x86_avx2", "x86_avx2", starch_iqdata_conv_uc8_generic_x86_avx2, cpu_supports_avx2 },
-    { 2, "generic_generic", "generic", starch_iqdata_conv_uc8_generic_generic, NULL },
+    { 0, "avx512_x86_avx512", "x86_avx512", starch_iqdata_conv_uc8_avx512_x86_avx512, cpu_supports_avx512 },
+    { 1, "avx2_x86_avx512", "x86_avx512", starch_iqdata_conv_uc8_avx2_x86_avx512, cpu_supports_avx512 },
+    { 2, "avx2_x86_avx2", "x86_avx2", starch_iqdata_conv_uc8_avx2_x86_avx2, cpu_supports_avx2 },
+    { 3, "sse42_x86_avx", "x86_avx", starch_iqdata_conv_uc8_sse42_x86_avx, cpu_supports_avx },
+    { 4, "sse42_x86_sse42", "x86_sse42", starch_iqdata_conv_uc8_sse42_x86_sse42, cpu_supports_sse42 },
+    { 5, "generic_x86_avx512", "x86_avx512", starch_iqdata_conv_uc8_generic_x86_avx512, cpu_supports_avx512 },
+    { 6, "generic_x86_avx2", "x86_avx2", starch_iqdata_conv_uc8_generic_x86_avx2, cpu_supports_avx2 },
+    { 7, "generic_x86_avx", "x86_avx", starch_iqdata_conv_uc8_generic_x86_avx, cpu_supports_avx },
+    { 8, "generic_x86_sse42", "x86_sse42", starch_iqdata_conv_uc8_generic_x86_sse42, cpu_supports_sse42 },
+    { 9, "generic_generic", "generic", starch_iqdata_conv_uc8_generic_generic, NULL },
 #endif /* STARCH_MIX_X86 */
     { 0, NULL, NULL, NULL, NULL }
 };
@@ -571,9 +607,16 @@ starch_locate_preamble_regentry starch_locate_preamble_registry[] = {
 #endif /* STARCH_MIX_GENERIC */
   
 #ifdef STARCH_MIX_X86
-    { 0, "avx2_x86_avx2", "x86_avx2", starch_locate_preamble_avx2_x86_avx2, cpu_supports_avx2 },
-    { 1, "generic_generic", "generic", starch_locate_preamble_generic_generic, NULL },
-    { 2, "generic_x86_avx2", "x86_avx2", starch_locate_preamble_generic_x86_avx2, cpu_supports_avx2 },
+    { 0, "avx512_x86_avx512", "x86_avx512", starch_locate_preamble_avx512_x86_avx512, cpu_supports_avx512 },
+    { 1, "avx2_x86_avx512", "x86_avx512", starch_locate_preamble_avx2_x86_avx512, cpu_supports_avx512 },
+    { 2, "avx2_x86_avx2", "x86_avx2", starch_locate_preamble_avx2_x86_avx2, cpu_supports_avx2 },
+    { 3, "sse42_x86_avx", "x86_avx", starch_locate_preamble_sse42_x86_avx, cpu_supports_avx },
+    { 4, "sse42_x86_sse42", "x86_sse42", starch_locate_preamble_sse42_x86_sse42, cpu_supports_sse42 },
+    { 5, "generic_x86_avx512", "x86_avx512", starch_locate_preamble_generic_x86_avx512, cpu_supports_avx512 },
+    { 6, "generic_x86_avx2", "x86_avx2", starch_locate_preamble_generic_x86_avx2, cpu_supports_avx2 },
+    { 7, "generic_x86_avx", "x86_avx", starch_locate_preamble_generic_x86_avx, cpu_supports_avx },
+    { 8, "generic_x86_sse42", "x86_sse42", starch_locate_preamble_generic_x86_sse42, cpu_supports_sse42 },
+    { 9, "generic_generic", "generic", starch_locate_preamble_generic_generic, NULL },
 #endif /* STARCH_MIX_X86 */
     { 0, NULL, NULL, NULL, NULL }
 };
@@ -648,8 +691,11 @@ starch_subtract_frame_regentry starch_subtract_frame_registry[] = {
 #endif /* STARCH_MIX_GENERIC */
   
 #ifdef STARCH_MIX_X86
-    { 0, "generic_x86_avx2", "x86_avx2", starch_subtract_frame_generic_x86_avx2, cpu_supports_avx2 },
-    { 1, "generic_generic", "generic", starch_subtract_frame_generic_generic, NULL },
+    { 0, "generic_x86_avx512", "x86_avx512", starch_subtract_frame_generic_x86_avx512, cpu_supports_avx512 },
+    { 1, "generic_x86_avx2", "x86_avx2", starch_subtract_frame_generic_x86_avx2, cpu_supports_avx2 },
+    { 2, "generic_x86_avx", "x86_avx", starch_subtract_frame_generic_x86_avx, cpu_supports_avx },
+    { 3, "generic_x86_sse42", "x86_sse42", starch_subtract_frame_generic_x86_sse42, cpu_supports_sse42 },
+    { 4, "generic_generic", "generic", starch_subtract_frame_generic_generic, NULL },
 #endif /* STARCH_MIX_X86 */
     { 0, NULL, NULL, NULL, NULL }
 };
@@ -727,8 +773,11 @@ starch_timing_corr_regentry starch_timing_corr_registry[] = {
 #endif /* STARCH_MIX_GENERIC */
   
 #ifdef STARCH_MIX_X86
-    { 0, "generic_x86_avx2", "x86_avx2", starch_timing_corr_generic_x86_avx2, cpu_supports_avx2 },
-    { 1, "generic_generic", "generic", starch_timing_corr_generic_generic, NULL },
+    { 0, "generic_x86_avx512", "x86_avx512", starch_timing_corr_generic_x86_avx512, cpu_supports_avx512 },
+    { 1, "generic_x86_avx2", "x86_avx2", starch_timing_corr_generic_x86_avx2, cpu_supports_avx2 },
+    { 2, "generic_x86_avx", "x86_avx", starch_timing_corr_generic_x86_avx, cpu_supports_avx },
+    { 3, "generic_x86_sse42", "x86_sse42", starch_timing_corr_generic_x86_sse42, cpu_supports_sse42 },
+    { 4, "generic_generic", "generic", starch_timing_corr_generic_generic, NULL },
 #endif /* STARCH_MIX_X86 */
     { 0, NULL, NULL, NULL, NULL }
 };
@@ -806,8 +855,15 @@ starch_weakest_bits_regentry starch_weakest_bits_registry[] = {
 #endif /* STARCH_MIX_GENERIC */
   
 #ifdef STARCH_MIX_X86
-    { 0, "generic_x86_avx2", "x86_avx2", starch_weakest_bits_generic_x86_avx2, cpu_supports_avx2 },
-    { 1, "generic_generic", "generic", starch_weakest_bits_generic_generic, NULL },
+    { 0, "avx2_x86_avx512", "x86_avx512", starch_weakest_bits_avx2_x86_avx512, cpu_supports_avx512 },
+    { 1, "avx2_x86_avx2", "x86_avx2", starch_weakest_bits_avx2_x86_avx2, cpu_supports_avx2 },
+    { 2, "sse42_x86_avx", "x86_avx", starch_weakest_bits_sse42_x86_avx, cpu_supports_avx },
+    { 3, "sse42_x86_sse42", "x86_sse42", starch_weakest_bits_sse42_x86_sse42, cpu_supports_sse42 },
+    { 4, "generic_x86_avx512", "x86_avx512", starch_weakest_bits_generic_x86_avx512, cpu_supports_avx512 },
+    { 5, "generic_x86_avx2", "x86_avx2", starch_weakest_bits_generic_x86_avx2, cpu_supports_avx2 },
+    { 6, "generic_x86_avx", "x86_avx", starch_weakest_bits_generic_x86_avx, cpu_supports_avx },
+    { 7, "generic_x86_sse42", "x86_sse42", starch_weakest_bits_generic_x86_sse42, cpu_supports_sse42 },
+    { 8, "generic_generic", "generic", starch_weakest_bits_generic_generic, NULL },
 #endif /* STARCH_MIX_X86 */
     { 0, NULL, NULL, NULL, NULL }
 };
@@ -897,12 +953,21 @@ starch_magnitude_power_uc8_regentry starch_magnitude_power_uc8_registry[] = {
 #endif /* STARCH_MIX_GENERIC */
   
 #ifdef STARCH_MIX_X86
-    { 0, "twopass_x86_avx2", "x86_avx2", starch_magnitude_power_uc8_twopass_x86_avx2, cpu_supports_avx2 },
-    { 1, "twopass_generic", "generic", starch_magnitude_power_uc8_twopass_generic, NULL },
-    { 2, "lookup_x86_avx2", "x86_avx2", starch_magnitude_power_uc8_lookup_x86_avx2, cpu_supports_avx2 },
-    { 3, "lookup_unroll_4_x86_avx2", "x86_avx2", starch_magnitude_power_uc8_lookup_unroll_4_x86_avx2, cpu_supports_avx2 },
-    { 4, "lookup_generic", "generic", starch_magnitude_power_uc8_lookup_generic, NULL },
-    { 5, "lookup_unroll_4_generic", "generic", starch_magnitude_power_uc8_lookup_unroll_4_generic, NULL },
+    { 0, "twopass_x86_avx512", "x86_avx512", starch_magnitude_power_uc8_twopass_x86_avx512, cpu_supports_avx512 },
+    { 1, "twopass_x86_avx2", "x86_avx2", starch_magnitude_power_uc8_twopass_x86_avx2, cpu_supports_avx2 },
+    { 2, "twopass_x86_avx", "x86_avx", starch_magnitude_power_uc8_twopass_x86_avx, cpu_supports_avx },
+    { 3, "twopass_x86_sse42", "x86_sse42", starch_magnitude_power_uc8_twopass_x86_sse42, cpu_supports_sse42 },
+    { 4, "twopass_generic", "generic", starch_magnitude_power_uc8_twopass_generic, NULL },
+    { 5, "lookup_x86_avx512", "x86_avx512", starch_magnitude_power_uc8_lookup_x86_avx512, cpu_supports_avx512 },
+    { 6, "lookup_unroll_4_x86_avx512", "x86_avx512", starch_magnitude_power_uc8_lookup_unroll_4_x86_avx512, cpu_supports_avx512 },
+    { 7, "lookup_x86_avx2", "x86_avx2", starch_magnitude_power_uc8_lookup_x86_avx2, cpu_supports_avx2 },
+    { 8, "lookup_unroll_4_x86_avx2", "x86_avx2", starch_magnitude_power_uc8_lookup_unroll_4_x86_avx2, cpu_supports_avx2 },
+    { 9, "lookup_x86_avx", "x86_avx", starch_magnitude_power_uc8_lookup_x86_avx, cpu_supports_avx },
+    { 10, "lookup_unroll_4_x86_avx", "x86_avx", starch_magnitude_power_uc8_lookup_unroll_4_x86_avx, cpu_supports_avx },
+    { 11, "lookup_x86_sse42", "x86_sse42", starch_magnitude_power_uc8_lookup_x86_sse42, cpu_supports_sse42 },
+    { 12, "lookup_unroll_4_x86_sse42", "x86_sse42", starch_magnitude_power_uc8_lookup_unroll_4_x86_sse42, cpu_supports_sse42 },
+    { 13, "lookup_generic", "generic", starch_magnitude_power_uc8_lookup_generic, NULL },
+    { 14, "lookup_unroll_4_generic", "generic", starch_magnitude_power_uc8_lookup_unroll_4_generic, NULL },
 #endif /* STARCH_MIX_X86 */
     { 0, NULL, NULL, NULL, NULL }
 };
@@ -986,10 +1051,16 @@ starch_magnitude_sc16_regentry starch_magnitude_sc16_registry[] = {
 #endif /* STARCH_MIX_GENERIC */
   
 #ifdef STARCH_MIX_X86
-    { 0, "exact_float_x86_avx2", "x86_avx2", starch_magnitude_sc16_exact_float_x86_avx2, cpu_supports_avx2 },
-    { 1, "exact_float_generic", "generic", starch_magnitude_sc16_exact_float_generic, NULL },
-    { 2, "exact_u32_x86_avx2", "x86_avx2", starch_magnitude_sc16_exact_u32_x86_avx2, cpu_supports_avx2 },
-    { 3, "exact_u32_generic", "generic", starch_magnitude_sc16_exact_u32_generic, NULL },
+    { 0, "exact_float_x86_avx512", "x86_avx512", starch_magnitude_sc16_exact_float_x86_avx512, cpu_supports_avx512 },
+    { 1, "exact_float_x86_avx2", "x86_avx2", starch_magnitude_sc16_exact_float_x86_avx2, cpu_supports_avx2 },
+    { 2, "exact_float_x86_avx", "x86_avx", starch_magnitude_sc16_exact_float_x86_avx, cpu_supports_avx },
+    { 3, "exact_float_x86_sse42", "x86_sse42", starch_magnitude_sc16_exact_float_x86_sse42, cpu_supports_sse42 },
+    { 4, "exact_float_generic", "generic", starch_magnitude_sc16_exact_float_generic, NULL },
+    { 5, "exact_u32_x86_avx512", "x86_avx512", starch_magnitude_sc16_exact_u32_x86_avx512, cpu_supports_avx512 },
+    { 6, "exact_u32_x86_avx2", "x86_avx2", starch_magnitude_sc16_exact_u32_x86_avx2, cpu_supports_avx2 },
+    { 7, "exact_u32_x86_avx", "x86_avx", starch_magnitude_sc16_exact_u32_x86_avx, cpu_supports_avx },
+    { 8, "exact_u32_x86_sse42", "x86_sse42", starch_magnitude_sc16_exact_u32_x86_sse42, cpu_supports_sse42 },
+    { 9, "exact_u32_generic", "generic", starch_magnitude_sc16_exact_u32_generic, NULL },
 #endif /* STARCH_MIX_X86 */
     { 0, NULL, NULL, NULL, NULL }
 };
@@ -1085,14 +1156,26 @@ starch_magnitude_sc16q11_regentry starch_magnitude_sc16q11_registry[] = {
 #endif /* STARCH_MIX_GENERIC */
   
 #ifdef STARCH_MIX_X86
-    { 0, "exact_float_x86_avx2", "x86_avx2", starch_magnitude_sc16q11_exact_float_x86_avx2, cpu_supports_avx2 },
-    { 1, "exact_float_generic", "generic", starch_magnitude_sc16q11_exact_float_generic, NULL },
-    { 2, "exact_u32_x86_avx2", "x86_avx2", starch_magnitude_sc16q11_exact_u32_x86_avx2, cpu_supports_avx2 },
-    { 3, "11bit_table_x86_avx2", "x86_avx2", starch_magnitude_sc16q11_11bit_table_x86_avx2, cpu_supports_avx2 },
-    { 4, "12bit_table_x86_avx2", "x86_avx2", starch_magnitude_sc16q11_12bit_table_x86_avx2, cpu_supports_avx2 },
-    { 5, "exact_u32_generic", "generic", starch_magnitude_sc16q11_exact_u32_generic, NULL },
-    { 6, "11bit_table_generic", "generic", starch_magnitude_sc16q11_11bit_table_generic, NULL },
-    { 7, "12bit_table_generic", "generic", starch_magnitude_sc16q11_12bit_table_generic, NULL },
+    { 0, "exact_float_x86_avx512", "x86_avx512", starch_magnitude_sc16q11_exact_float_x86_avx512, cpu_supports_avx512 },
+    { 1, "exact_float_x86_avx2", "x86_avx2", starch_magnitude_sc16q11_exact_float_x86_avx2, cpu_supports_avx2 },
+    { 2, "exact_float_x86_avx", "x86_avx", starch_magnitude_sc16q11_exact_float_x86_avx, cpu_supports_avx },
+    { 3, "exact_float_x86_sse42", "x86_sse42", starch_magnitude_sc16q11_exact_float_x86_sse42, cpu_supports_sse42 },
+    { 4, "exact_float_generic", "generic", starch_magnitude_sc16q11_exact_float_generic, NULL },
+    { 5, "exact_u32_x86_avx512", "x86_avx512", starch_magnitude_sc16q11_exact_u32_x86_avx512, cpu_supports_avx512 },
+    { 6, "11bit_table_x86_avx512", "x86_avx512", starch_magnitude_sc16q11_11bit_table_x86_avx512, cpu_supports_avx512 },
+    { 7, "12bit_table_x86_avx512", "x86_avx512", starch_magnitude_sc16q11_12bit_table_x86_avx512, cpu_supports_avx512 },
+    { 8, "exact_u32_x86_avx2", "x86_avx2", starch_magnitude_sc16q11_exact_u32_x86_avx2, cpu_supports_avx2 },
+    { 9, "11bit_table_x86_avx2", "x86_avx2", starch_magnitude_sc16q11_11bit_table_x86_avx2, cpu_supports_avx2 },
+    { 10, "12bit_table_x86_avx2", "x86_avx2", starch_magnitude_sc16q11_12bit_table_x86_avx2, cpu_supports_avx2 },
+    { 11, "exact_u32_x86_avx", "x86_avx", starch_magnitude_sc16q11_exact_u32_x86_avx, cpu_supports_avx },
+    { 12, "11bit_table_x86_avx", "x86_avx", starch_magnitude_sc16q11_11bit_table_x86_avx, cpu_supports_avx },
+    { 13, "12bit_table_x86_avx", "x86_avx", starch_magnitude_sc16q11_12bit_table_x86_avx, cpu_supports_avx },
+    { 14, "exact_u32_x86_sse42", "x86_sse42", starch_magnitude_sc16q11_exact_u32_x86_sse42, cpu_supports_sse42 },
+    { 15, "11bit_table_x86_sse42", "x86_sse42", starch_magnitude_sc16q11_11bit_table_x86_sse42, cpu_supports_sse42 },
+    { 16, "12bit_table_x86_sse42", "x86_sse42", starch_magnitude_sc16q11_12bit_table_x86_sse42, cpu_supports_sse42 },
+    { 17, "exact_u32_generic", "generic", starch_magnitude_sc16q11_exact_u32_generic, NULL },
+    { 18, "11bit_table_generic", "generic", starch_magnitude_sc16q11_11bit_table_generic, NULL },
+    { 19, "12bit_table_generic", "generic", starch_magnitude_sc16q11_12bit_table_generic, NULL },
 #endif /* STARCH_MIX_X86 */
     { 0, NULL, NULL, NULL, NULL }
 };
@@ -1182,12 +1265,21 @@ starch_magnitude_uc8_regentry starch_magnitude_uc8_registry[] = {
 #endif /* STARCH_MIX_GENERIC */
   
 #ifdef STARCH_MIX_X86
-    { 0, "lookup_unroll_4_x86_avx2", "x86_avx2", starch_magnitude_uc8_lookup_unroll_4_x86_avx2, cpu_supports_avx2 },
-    { 1, "lookup_unroll_4_generic", "generic", starch_magnitude_uc8_lookup_unroll_4_generic, NULL },
-    { 2, "lookup_x86_avx2", "x86_avx2", starch_magnitude_uc8_lookup_x86_avx2, cpu_supports_avx2 },
-    { 3, "exact_x86_avx2", "x86_avx2", starch_magnitude_uc8_exact_x86_avx2, cpu_supports_avx2 },
-    { 4, "lookup_generic", "generic", starch_magnitude_uc8_lookup_generic, NULL },
-    { 5, "exact_generic", "generic", starch_magnitude_uc8_exact_generic, NULL },
+    { 0, "lookup_unroll_4_x86_avx512", "x86_avx512", starch_magnitude_uc8_lookup_unroll_4_x86_avx512, cpu_supports_avx512 },
+    { 1, "lookup_unroll_4_x86_avx2", "x86_avx2", starch_magnitude_uc8_lookup_unroll_4_x86_avx2, cpu_supports_avx2 },
+    { 2, "lookup_unroll_4_x86_avx", "x86_avx", starch_magnitude_uc8_lookup_unroll_4_x86_avx, cpu_supports_avx },
+    { 3, "lookup_unroll_4_x86_sse42", "x86_sse42", starch_magnitude_uc8_lookup_unroll_4_x86_sse42, cpu_supports_sse42 },
+    { 4, "lookup_unroll_4_generic", "generic", starch_magnitude_uc8_lookup_unroll_4_generic, NULL },
+    { 5, "lookup_x86_avx512", "x86_avx512", starch_magnitude_uc8_lookup_x86_avx512, cpu_supports_avx512 },
+    { 6, "exact_x86_avx512", "x86_avx512", starch_magnitude_uc8_exact_x86_avx512, cpu_supports_avx512 },
+    { 7, "lookup_x86_avx2", "x86_avx2", starch_magnitude_uc8_lookup_x86_avx2, cpu_supports_avx2 },
+    { 8, "exact_x86_avx2", "x86_avx2", starch_magnitude_uc8_exact_x86_avx2, cpu_supports_avx2 },
+    { 9, "lookup_x86_avx", "x86_avx", starch_magnitude_uc8_lookup_x86_avx, cpu_supports_avx },
+    { 10, "exact_x86_avx", "x86_avx", starch_magnitude_uc8_exact_x86_avx, cpu_supports_avx },
+    { 11, "lookup_x86_sse42", "x86_sse42", starch_magnitude_uc8_lookup_x86_sse42, cpu_supports_sse42 },
+    { 12, "exact_x86_sse42", "x86_sse42", starch_magnitude_uc8_exact_x86_sse42, cpu_supports_sse42 },
+    { 13, "lookup_generic", "generic", starch_magnitude_uc8_lookup_generic, NULL },
+    { 14, "exact_generic", "generic", starch_magnitude_uc8_exact_generic, NULL },
 #endif /* STARCH_MIX_X86 */
     { 0, NULL, NULL, NULL, NULL }
 };
@@ -1277,12 +1369,21 @@ starch_mean_power_u16_regentry starch_mean_power_u16_registry[] = {
 #endif /* STARCH_MIX_GENERIC */
   
 #ifdef STARCH_MIX_X86
-    { 0, "u32_x86_avx2", "x86_avx2", starch_mean_power_u16_u32_x86_avx2, cpu_supports_avx2 },
-    { 1, "u32_generic", "generic", starch_mean_power_u16_u32_generic, NULL },
-    { 2, "float_x86_avx2", "x86_avx2", starch_mean_power_u16_float_x86_avx2, cpu_supports_avx2 },
-    { 3, "u64_x86_avx2", "x86_avx2", starch_mean_power_u16_u64_x86_avx2, cpu_supports_avx2 },
-    { 4, "float_generic", "generic", starch_mean_power_u16_float_generic, NULL },
-    { 5, "u64_generic", "generic", starch_mean_power_u16_u64_generic, NULL },
+    { 0, "u32_x86_avx512", "x86_avx512", starch_mean_power_u16_u32_x86_avx512, cpu_supports_avx512 },
+    { 1, "u32_x86_avx2", "x86_avx2", starch_mean_power_u16_u32_x86_avx2, cpu_supports_avx2 },
+    { 2, "u32_x86_avx", "x86_avx", starch_mean_power_u16_u32_x86_avx, cpu_supports_avx },
+    { 3, "u32_x86_sse42", "x86_sse42", starch_mean_power_u16_u32_x86_sse42, cpu_supports_sse42 },
+    { 4, "u32_generic", "generic", starch_mean_power_u16_u32_generic, NULL },
+    { 5, "float_x86_avx512", "x86_avx512", starch_mean_power_u16_float_x86_avx512, cpu_supports_avx512 },
+    { 6, "u64_x86_avx512", "x86_avx512", starch_mean_power_u16_u64_x86_avx512, cpu_supports_avx512 },
+    { 7, "float_x86_avx2", "x86_avx2", starch_mean_power_u16_float_x86_avx2, cpu_supports_avx2 },
+    { 8, "u64_x86_avx2", "x86_avx2", starch_mean_power_u16_u64_x86_avx2, cpu_supports_avx2 },
+    { 9, "float_x86_avx", "x86_avx", starch_mean_power_u16_float_x86_avx, cpu_supports_avx },
+    { 10, "u64_x86_avx", "x86_avx", starch_mean_power_u16_u64_x86_avx, cpu_supports_avx },
+    { 11, "float_x86_sse42", "x86_sse42", starch_mean_power_u16_float_x86_sse42, cpu_supports_sse42 },
+    { 12, "u64_x86_sse42", "x86_sse42", starch_mean_power_u16_u64_x86_sse42, cpu_supports_sse42 },
+    { 13, "float_generic", "generic", starch_mean_power_u16_float_generic, NULL },
+    { 14, "u64_generic", "generic", starch_mean_power_u16_u64_generic, NULL },
 #endif /* STARCH_MIX_X86 */
     { 0, NULL, NULL, NULL, NULL }
 };
@@ -1360,9 +1461,16 @@ starch_upsample12_regentry starch_upsample12_registry[] = {
 #endif /* STARCH_MIX_GENERIC */
   
 #ifdef STARCH_MIX_X86
-    { 0, "avx2_x86_avx2", "x86_avx2", starch_upsample12_avx2_x86_avx2, cpu_supports_avx2 },
-    { 1, "generic_x86_avx2", "x86_avx2", starch_upsample12_generic_x86_avx2, cpu_supports_avx2 },
-    { 2, "generic_generic", "generic", starch_upsample12_generic_generic, NULL },
+    { 0, "avx512_x86_avx512", "x86_avx512", starch_upsample12_avx512_x86_avx512, cpu_supports_avx512 },
+    { 1, "avx2_x86_avx512", "x86_avx512", starch_upsample12_avx2_x86_avx512, cpu_supports_avx512 },
+    { 2, "avx2_x86_avx2", "x86_avx2", starch_upsample12_avx2_x86_avx2, cpu_supports_avx2 },
+    { 3, "sse42_x86_avx", "x86_avx", starch_upsample12_sse42_x86_avx, cpu_supports_avx },
+    { 4, "sse42_x86_sse42", "x86_sse42", starch_upsample12_sse42_x86_sse42, cpu_supports_sse42 },
+    { 5, "generic_x86_avx512", "x86_avx512", starch_upsample12_generic_x86_avx512, cpu_supports_avx512 },
+    { 6, "generic_x86_avx2", "x86_avx2", starch_upsample12_generic_x86_avx2, cpu_supports_avx2 },
+    { 7, "generic_x86_avx", "x86_avx", starch_upsample12_generic_x86_avx, cpu_supports_avx },
+    { 8, "generic_x86_sse42", "x86_sse42", starch_upsample12_generic_x86_sse42, cpu_supports_sse42 },
+    { 9, "generic_generic", "generic", starch_upsample12_generic_generic, NULL },
 #endif /* STARCH_MIX_X86 */
     { 0, NULL, NULL, NULL, NULL }
 };

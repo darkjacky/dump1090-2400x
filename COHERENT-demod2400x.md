@@ -363,7 +363,7 @@ implementation against generic.
 | `dsp/helpers/demod2400x_coherent.h` | The method, step by step, and the scalar helpers shared by all implementations |
 | `dsp/helpers/demod2400x_coh_tables.h` | Phasor tables (generated) |
 | `dsp/impl/demod2400x.generic.c` | Reference implementation: read this one first |
-| `dsp/impl/demod2400x.neon.c`, `.avx2.c` | SIMD versions, bit-exact with generic |
+| `dsp/impl/demod2400x.neon.c`, `.avx2.c`, `.sse42.c` | SIMD versions, bit-exact with generic |
 | `dsp/impl/demod2400x.benchmark.c` | Benchmark and verification |
 
 ## Settings

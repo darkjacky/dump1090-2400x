@@ -2,8 +2,10 @@
 #define DUMP1090_CPU_H
 
 // x86
+int cpu_supports_sse42(void);
 int cpu_supports_avx(void);
 int cpu_supports_avx2(void);
+int cpu_supports_avx512(void);            // with BW, DQ, VL, VBMI and VNNI
 
 // ARM
 int cpu_supports_armv7_neon_vfpv4(void);

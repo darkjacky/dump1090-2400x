@@ -88,10 +88,25 @@ armv8_2_neon_simd = gen.add_flavor(
     compile_flags = ['-march=armv8.2-a+simd+dotprod+fp16', '-ffast-math'],
     test_function = 'cpu_supports_armv8_2_simd')
 gen.add_flavor(
+    name = 'x86_avx512',
+    description = 'x86 with AVX-512',
+    compile_flags = ['-mavx2', '-mfma', '-mavx512f', '-mavx512bw', '-mavx512dq', '-mavx512vl', '-mavx512vbmi', '-mavx512vnni', '-ffast-math'],
+    test_function = 'cpu_supports_avx512')
+gen.add_flavor(
     name = 'x86_avx2',
     description = 'x86 with AVX2',
     compile_flags = ['-mavx2', '-ffast-math'],
     test_function = 'cpu_supports_avx2')
+gen.add_flavor(
+    name = 'x86_avx',
+    description = 'x86 with AVX',
+    compile_flags = ['-mavx', '-ffast-math'],
+    test_function = 'cpu_supports_avx')
+gen.add_flavor(
+    name = 'x86_sse42',
+    description = 'x86 with SSE4.2',
+    compile_flags = ['-msse4.2', '-ffast-math'],
+    test_function = 'cpu_supports_sse42')
 
 gen.add_mix(
     name = 'generic',
@@ -111,12 +126,14 @@ gen.add_mix(
 gen.add_mix(
     name = 'x86',
     description = 'x86-64',
-    flavors = ['x86_avx2', 'generic'],
+    flavors = ['x86_avx512', 'x86_avx2', 'x86_avx', 'x86_sse42', 'generic'],
     wisdom_file = 'wisdom.x86')
 
 gen.scan_impls('dsp/impl/*.generic.c')
 gen.scan_impls('dsp/impl/*.neon.c', flavors=[armv7a_neon_vfpv4, armv8_neon_simd, armv8_2_neon_simd])
-gen.scan_impls('dsp/impl/*.avx2.c', flavors=['x86_avx2'])
+gen.scan_impls('dsp/impl/*.avx512.c', flavors=['x86_avx512'])
+gen.scan_impls('dsp/impl/*.avx2.c', flavors=['x86_avx512', 'x86_avx2'])
+gen.scan_impls('dsp/impl/*.sse42.c', flavors=['x86_avx', 'x86_sse42'])
 gen.scan_benchmarks('dsp/impl/*.benchmark.c')
 
 gen.generate()

@@ -429,3 +429,41 @@ Tried, without a gain: a logarithm from the number of leading zeros (20% slower 
 the old logarithm (3% faster), the Airspy filter and the whole program compiled for the Cortex-A76 (equally fast).
 Not used: `crc32` (other polynomials than Mode S), `aes`, `sha1`, `sha2`, `atomics`, `lrcpc` and `dcpop`. `pmull`
 could do the Mode S CRC, but that takes only about 1% of the time; not tried.
+
+## x86 versions: SSE4.2, AVX, AVX2 and AVX-512
+
+Before, x86 had AVX2 or plain C. Now there are four flavors, and the best one that the processor (and the operating
+system) supports is used, without a wisdom file:
+
+| Flavor | For | Code |
+|---|---|---|
+| `x86_avx512` | BW, DQ, VL, VBMI and VNNI: Ice Lake, Zen 4 and later | `demod2400x.avx512.c`, and `.avx2.c` for the bit decoders |
+| `x86_avx2` | Haswell, Zen and later | `demod2400x.avx2.c` |
+| `x86_avx` | Sandy Bridge, Ivy Bridge, Bulldozer | `demod2400x.sse42.c` |
+| `x86_sse42` | Nehalem, and the Atoms, Celerons and Pentiums without AVX | `demod2400x.sse42.c` |
+
+The upsampler, preamble search and input conversion are written once for all widths (`dsp/helpers/demod2400x_x86.h`).
+All results are bit-identical. ns per call for 65,536 samples, or one frame, on a Ryzen AI 9 365 (gcc 14.2, WSL); the
+best of 60 runs, but the old version ran separately, so differences below 10% mean little:
+
+| | Plain C | SSE4.2 | AVX | AVX2 before | AVX2 | AVX-512 |
+|---|---|---|---|---|---|---|
+| `upsample12` | 1,046,281 | 158,782 | 151,328 | 265,646 | 81,536 | 60,315 |
+| `coherent_decode` | 3,881 | 652 | 597 | 635 | 473 | 466 |
+| `iqdata_conv_uc8` | 266,643 | 35,879 | 33,504 | 25,418 | 21,787 | 20,955 |
+| `locate_preamble` | 474,458 | 136,610 | 140,457 | (other core) | 82,838 | 71,356 |
+| `weakest_bits` | 351 | 75 | 80 | - | 81 | 81 |
+
+What made the difference in `upsample12`: the I/Q pairs stay in their 32-bit lanes, so nothing has to be shuffled; I
+and Q are packed before squaring, so that one `madd` gives the power; and the outputs are put in place 16 at a time
+instead of one by one.
+
+CPU seconds for the whole decoder with `--modeac --subtract --fix`, the best of 3 runs. The output is the same, line for line:
+
+| | Plain C | SSE4.2 | AVX | AVX2 before | AVX2 | AVX-512 |
+|---|---|---|---|---|---|---|
+| Airspy, 20 s (71,867 lines) | 2.98 | 1.26 | 1.41 | 1.53 | 1.26 | 1.24 |
+| RTL-SDR, 20 s (62,902 lines) | 2.08 | 0.71 | 0.73 | 0.82 | 0.55 | 0.51 |
+
+Only measured on this one processor, which also ran the SSE4.2 and AVX versions. AVX-512 gains little because it has
+256-bit units.

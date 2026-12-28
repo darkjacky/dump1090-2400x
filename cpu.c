@@ -79,19 +79,37 @@ int cpu_supports_armv8_2_simd(void)
 #endif
 }
 
+#ifdef HAVE_X86_CPUID
+// Registers that the operating system saves (XCR0), 0 if it doesn't say
+static unsigned x86_saved_state(void)
+{
+    unsigned eax, ebx, ecx, edx;
+    if (!__get_cpuid(1, &eax, &ebx, &ecx, &edx) || !(ecx & bit_OSXSAVE))
+        return 0;
+    __asm__ volatile ("xgetbv" : "=a" (eax), "=d" (edx) : "c" (0));
+    return eax;
+}
+
+#define X86_STATE_AVX 0x06      // SSE and AVX
+#define X86_STATE_AVX512 0xe6   // .. and the AVX-512 masks and registers
+#endif
+
+int cpu_supports_sse42(void)
+{
+#ifdef HAVE_X86_CPUID
+    unsigned eax, ebx, ecx, edx;
+    return __get_cpuid(1, &eax, &ebx, &ecx, &edx) && (ecx & bit_SSE4_2) && (ecx & bit_SSE4_1) && (ecx & bit_SSSE3);
+#else
+    return 0;
+#endif
+}
+
 int cpu_supports_avx(void)
 {
 #ifdef HAVE_X86_CPUID
-    unsigned int maxlevel = __get_cpuid_max (0, 0);
-    if (maxlevel < 1)
-        return 0;
-
     unsigned eax, ebx, ecx, edx;
-    __cpuid(1, eax, ebx, ecx, edx);
-    if (!(ecx & bit_AVX))
-        return 0;
-
-    return 1;
+    return __get_cpuid(1, &eax, &ebx, &ecx, &edx) && (ecx & bit_AVX) &&
+        (x86_saved_state() & X86_STATE_AVX) == X86_STATE_AVX;
 #else
     return 0;
 #endif
@@ -100,16 +118,28 @@ int cpu_supports_avx(void)
 int cpu_supports_avx2(void)
 {
 #ifdef HAVE_X86_CPUID
-    unsigned int maxlevel = __get_cpuid_max (0, 0);
-    if (maxlevel < 7)
+    if (!cpu_supports_avx() || __get_cpuid_max(0, 0) < 7)
         return 0;
-
     unsigned eax, ebx, ecx, edx;
     __cpuid_count(7, 0, eax, ebx, ecx, edx);
-    if (!(ebx & bit_AVX2))
-        return 0;
+    return (ebx & bit_AVX2) != 0;
+#else
+    return 0;
+#endif
+}
 
-    return 1;
+// With BW, DQ, VL, VBMI and VNNI (Ice Lake, Zen 4), and FMA
+int cpu_supports_avx512(void)
+{
+#ifdef HAVE_X86_CPUID
+    unsigned eax, ebx, ecx, edx;
+    if (!cpu_supports_avx2() || (x86_saved_state() & X86_STATE_AVX512) != X86_STATE_AVX512)
+        return 0;
+    if (!__get_cpuid(1, &eax, &ebx, &ecx, &edx) || !(ecx & bit_FMA))
+        return 0;
+    const unsigned need_b = bit_AVX512F | bit_AVX512BW | bit_AVX512DQ | bit_AVX512VL, need_c = bit_AVX512VBMI | bit_AVX512VNNI;
+    __cpuid_count(7, 0, eax, ebx, ecx, edx);
+    return (ebx & need_b) == need_b && (ecx & need_c) == need_c;
 #else
     return 0;
 #endif
