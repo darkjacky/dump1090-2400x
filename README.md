@@ -76,8 +76,9 @@ Makefile; the build reports version `11.2x`; `--no-demod2400x` runs the stock
 demodulator instead). It upsamples the I/Q to
 12 MHz with a polyphase filter, finds preambles at every 12 MHz position and
 refines the arrival time for MLAT. The heavy kernels are starch functions
-with generic, NEON and AVX2 versions, checked bit-identical by
-`starch-benchmark -V`.
+with generic, NEON, SSE4.2, AVX2 and AVX-512 versions, checked by
+`starch-benchmark -V`. All are bit-identical, except that the ARMv8.2 version of the
+upsampler (Raspberry Pi 5) may differ slightly in rounding.
 
 On a 60 s Raspberry Pi 4 RTL-SDR capture it decodes about 32% more messages
 than stock dump1090-fa (16% without its coherent second pass), mostly weak
