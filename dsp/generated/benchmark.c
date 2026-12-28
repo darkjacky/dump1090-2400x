@@ -2033,6 +2033,12 @@ static void starch_benchmark_usage(const char *argv0)
             "armv8_neon_simd",
             cpu_supports_armv8_simd() ? "supported" : "not supported");
 #endif
+#ifdef STARCH_FLAVOR_ARMV8_2_NEON_SIMD
+    fprintf(stderr,
+            "  %-15s  %s\n",
+            "armv8_2_neon_simd",
+            cpu_supports_armv8_2_simd() ? "supported" : "not supported");
+#endif
 #ifdef STARCH_FLAVOR_GENERIC
     fprintf(stderr,
             "  %-15s  %s\n",

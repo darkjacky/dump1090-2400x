@@ -1,7 +1,8 @@
 // Part of dump1090, a Mode S message decoder for RTLSDR devices.
 //
 // demod2400x.neon.c: DEMOD_2400X input conversion, upsampler and preamble search, ARM NEON.
-// Built for both 32-bit (armv7a_neon_vfpv4) and 64-bit (armv8_neon_simd) ARM.
+// Built for both 32-bit (armv7a_neon_vfpv4) and 64-bit (armv8_neon_simd) ARM, and again for 64-bit
+// processors with the RDM and dot product extensions (armv8_2_neon_simd), such as the Raspberry Pi 5's.
 //
 // This file is free software: you may copy, redistribute and/or modify it
 // under the terms of the GNU General Public License as published by the
@@ -648,7 +649,12 @@ void STARCH_IMPL(decode_bits, neon) (const uint8_t * restrict p, unsigned nbytes
         b8 = vpadd_u8(b8, b8);
         msg[i] = vget_lane_u8(vpadd_u8(b8, b8), 0);
 #endif
-        qual = vpadal_u16(qual, vpaddl_u8(vmin_u8(vabd_u8(ab.val[0], ab.val[1]), vdup_n_u8(DECODE_BITS_CAP))));
+        const uint8x8_t d = vmin_u8(vabd_u8(ab.val[0], ab.val[1]), vdup_n_u8(DECODE_BITS_CAP));
+#ifdef __ARM_FEATURE_DOTPROD
+        qual = vdot_u32(qual, d, vdup_n_u8(1));
+#else
+        qual = vpadal_u16(qual, vpaddl_u8(d));
+#endif
     }
 
 #ifdef __aarch64__
@@ -704,12 +710,21 @@ static inline __attribute__((always_inline)) uint8_t coh_bits8_neon(uint16x8_t m
 #endif
 }
 
+// a + vqrdmulh(b, c): one instruction with the ARMv8.1 RDM extension. The same result, as nothing here
+// comes near the int16 limits. There is no such instruction for a - vqrdmulh(b, c): vqrdmlsh rounds ties
+// the other way
+#ifdef __ARM_FEATURE_QRDMX
+#define QRDMLAH_S16(a, b, c) vqrdmlahq_s16(a, b, c)
+#else
+#define QRDMLAH_S16(a, b, c) vaddq_s16(a, vqrdmulhq_s16(b, c))
+#endif
+
 // x * p (complex, Q15 phasor p), 8 lanes
 static inline __attribute__((always_inline))
 void coh_rot_neon(int16x8_t xr, int16x8_t xi, int16x8_t pr, int16x8_t pi, int16x8_t *rr, int16x8_t *ri)
 {
     *rr = vsubq_s16(vqrdmulhq_s16(xr, pr), vqrdmulhq_s16(xi, pi));
-    *ri = vaddq_s16(vqrdmulhq_s16(xr, pi), vqrdmulhq_s16(xi, pr));
+    *ri = QRDMLAH_S16(vqrdmulhq_s16(xr, pi), xi, pr);
 }
 
 // One chip's partial sums, I/Q kept interleaved: 8 complex taps from p loaded as they
@@ -828,11 +843,30 @@ void coh_wide_regroup_neon(const int16_t *wr, const int16_t *wi, int k, int16_t 
 // multiply instead of a broadcast; vqrdmulh is symmetric, so the products are those of
 // coh_rot_neon, and the int16 adds wrap, so splitting them over two accumulators
 // gives the same sums
+#ifdef __ARM_FEATURE_QRDMX
+// With RDM (see QRDMLAH_S16) half the instructions: accr##n sums what has to be subtracted from accr, and
+// acci##n half of acci, so that no instruction waits for the one before it (with one sum for acci it was
+// 2% slower than without RDM on a Cortex-A76). Each gets at most 7 products below 2^10 (wide) or 2^11
+// (fine): below 2^15, so nothing saturates
+#define COH_LROT(t, j, accr, acci, wr, wi, l, m) do { \
+        const int16x8_t _tr = vld1q_s16(&t##_re[m][j]), _ti = vld1q_s16(&t##_im[m][j]); \
+        accr = vqrdmlahq_lane_s16(accr, _tr, wr, l); \
+        accr##n = vqrdmlahq_lane_s16(accr##n, _ti, wi, l); \
+        acci = vqrdmlahq_lane_s16(acci, _ti, wr, l); acci##n = vqrdmlahq_lane_s16(acci##n, _tr, wi, l); \
+    } while (0)
+#define COH_ACC_INIT int16x8_t ar0n = vdupq_n_s16(0), ar1n = vdupq_n_s16(0), ai0n = vdupq_n_s16(0), ai1n = vdupq_n_s16(0)
+#define COH_ACC_IM vaddq_s16(vaddq_s16(ai0, ai1), vaddq_s16(ai0n, ai1n))
+#define COH_ACC_RE vsubq_s16(vaddq_s16(ar0, ar1), vaddq_s16(ar0n, ar1n))
+#else
 #define COH_LROT(t, j, accr, acci, wr, wi, l, m) do { \
         const int16x8_t _tr = vld1q_s16(&t##_re[m][j]), _ti = vld1q_s16(&t##_im[m][j]); \
         accr = vaddq_s16(accr, vsubq_s16(vqrdmulhq_lane_s16(_tr, wr, l), vqrdmulhq_lane_s16(_ti, wi, l))); \
         acci = vaddq_s16(acci, vaddq_s16(vqrdmulhq_lane_s16(_ti, wr, l), vqrdmulhq_lane_s16(_tr, wi, l))); \
     } while (0)
+#define COH_ACC_INIT do { } while (0)
+#define COH_ACC_IM vaddq_s16(ai0, ai1)
+#define COH_ACC_RE vaddq_s16(ar0, ar1)
+#endif
 
 static int coh_half_neon(const int16_t *iq, int pos, int first, unsigned thres,
                          const int16x8_t (*ci)[2], uint8_t *out, uint32_t *rho2_out, uint32_t *f_out, uint32_t *k_out, uint32_t *q)
@@ -887,6 +921,7 @@ static int coh_half_neon(const int16_t *iq, int pos, int first, unsigned thres,
         const int16x4_t i0 = vld1_s16(pi), i1 = vld1_s16(pi + 4), i2 = vld1_s16(pi + 8), i3 = vld1_s16(pi + 12);
         for (int j = 0; j < COH_WBINS; j += 8) {
             int16x8_t ar0 = vdupq_n_s16(0), ai0 = vdupq_n_s16(0), ar1 = vdupq_n_s16(0), ai1 = vdupq_n_s16(0);
+            COH_ACC_INIT;
             COH_LROT(coh_wide, j, ar0, ai0, r0, i0, 0, 0);  COH_LROT(coh_wide, j, ar1, ai1, r0, i0, 1, 1);
             COH_LROT(coh_wide, j, ar0, ai0, r0, i0, 2, 2);  COH_LROT(coh_wide, j, ar1, ai1, r0, i0, 3, 3);
             COH_LROT(coh_wide, j, ar0, ai0, r1, i1, 0, 4);  COH_LROT(coh_wide, j, ar1, ai1, r1, i1, 1, 5);
@@ -894,7 +929,7 @@ static int coh_half_neon(const int16_t *iq, int pos, int first, unsigned thres,
             COH_LROT(coh_wide, j, ar0, ai0, r2, i2, 0, 8);  COH_LROT(coh_wide, j, ar1, ai1, r2, i2, 1, 9);
             COH_LROT(coh_wide, j, ar0, ai0, r2, i2, 2, 10); COH_LROT(coh_wide, j, ar1, ai1, r2, i2, 3, 11);
             COH_LROT(coh_wide, j, ar0, ai0, r3, i3, 0, 12); COH_LROT(coh_wide, j, ar1, ai1, r3, i3, 1, 13);
-            const int16x8_t sre16 = vaddq_s16(ar0, ar1), sim16 = vaddq_s16(ai0, ai1);
+            const int16x8_t sre16 = COH_ACC_RE, sim16 = COH_ACC_IM;
             vst1q_s32(p1 + j, vmlal_s16(vmull_s16(vget_low_s16(sre16), vget_low_s16(sre16)), vget_low_s16(sim16), vget_low_s16(sim16)));
             vst1q_s32(p1 + j + 4, MLALH_S16(MULLH_S16(sre16, sre16), sim16, sim16));
         }
@@ -911,11 +946,12 @@ static int coh_half_neon(const int16_t *iq, int pos, int first, unsigned thres,
         const int16x4_t r0 = vld1_s16(br8), r1 = vld1_s16(br8 + 4), i0 = vld1_s16(bi8), i1 = vld1_s16(bi8 + 4);
         for (int j = COH_REF_LO; j < COH_REF_HI; j += 8) {
             int16x8_t ar0 = vdupq_n_s16(0), ai0 = vdupq_n_s16(0), ar1 = vdupq_n_s16(0), ai1 = vdupq_n_s16(0);
+            COH_ACC_INIT;
             COH_LROT(coh_bin, j, ar0, ai0, r0, i0, 0, 0); COH_LROT(coh_bin, j, ar1, ai1, r0, i0, 1, 1);
             COH_LROT(coh_bin, j, ar0, ai0, r0, i0, 2, 2); COH_LROT(coh_bin, j, ar1, ai1, r0, i0, 3, 3);
             COH_LROT(coh_bin, j, ar0, ai0, r1, i1, 0, 4); COH_LROT(coh_bin, j, ar1, ai1, r1, i1, 1, 5);
             COH_LROT(coh_bin, j, ar0, ai0, r1, i1, 2, 6);
-            const int16x8_t sre16 = vaddq_s16(ar0, ar1), sim16 = vaddq_s16(ai0, ai1);
+            const int16x8_t sre16 = COH_ACC_RE, sim16 = COH_ACC_IM;
             vst1q_s32(p + j, vmlal_s16(vmull_s16(vget_low_s16(sre16), vget_low_s16(sre16)), vget_low_s16(sim16), vget_low_s16(sim16)));
             vst1q_s32(p + j + 4, MLALH_S16(MULLH_S16(sre16, sre16), sim16, sim16));
         }
@@ -986,8 +1022,8 @@ static int coh_half_neon(const int16_t *iq, int pos, int first, unsigned thres,
         int16x8_t xar, xai, xbr, xbi;
         coh_rot_neon(vld1q_s16(ar + i), vld1q_s16(ai + i), vld1q_s16(Pr + i), vld1q_s16(Pi + i), &xar, &xai);
         coh_rot_neon(vld1q_s16(br + i), vld1q_s16(bi + i), vld1q_s16(Qr + i), vld1q_s16(Qi + i), &xbr, &xbi);
-        const int16x8_t ya = vaddq_s16(vqrdmulhq_s16(xar, gr), vqrdmulhq_s16(xai, gi));
-        const int16x8_t yb = vaddq_s16(vqrdmulhq_s16(xbr, gr), vqrdmulhq_s16(xbi, gi));
+        const int16x8_t ya = QRDMLAH_S16(vqrdmulhq_s16(xar, gr), xai, gi);
+        const int16x8_t yb = QRDMLAH_S16(vqrdmulhq_s16(xbr, gr), xbi, gi);
         out[(first + i) >> 3] = coh_bits8_neon(vcgtq_s16(ya, yb));
         // |ya - yb| and |ya| + |yb| are below 2^15, so as uint16 they widen-accumulate safely
         qual = vpadalq_u16(qual, vreinterpretq_u16_s16(vabdq_s16(ya, yb)));

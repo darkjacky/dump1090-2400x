@@ -391,3 +391,26 @@ linked a stub library (not committed).
 ## Possible next steps
 
 * An early DF check before decoding the second half and scoring.
+
+## ARMv8.2 versions (Raspberry Pi 5)
+
+`armv8_2_neon_simd` is the same NEON code, built for processors with the RDM (`asimdrdm`) and dot product
+(`asimddp`) extensions. Two functions use them; for the others only the compiler options differ. The results are
+bit-identical (`starch-benchmark -V`). A Raspberry Pi 4 has neither extension and skips these versions.
+
+On a Raspberry Pi 5 (Cortex-A76, 3 GHz, gcc 15.2), ns per call, NEON:
+
+| | ARMv8 | ARMv8.2 | Uses |
+|---|---|---|---|
+| `coherent_decode`, full | 1814 | 1811 | RDM |
+| `decode_bits`, 7 bytes | 21 | 19 | dot product |
+| `upsample12` | 824,161 | 824,160 | |
+| `locate_preamble` | 379,689 | 382,216 | |
+| `iqdata_conv_uc8` | 240,483 | 240,489 | |
+| `weakest_bits` | 261 | 256 | |
+
+So there is hardly anything to gain on a Raspberry Pi 5, and the default order still puts the ARMv8 versions
+first. A wisdom file can select the others where `starch-benchmark` shows they are faster.
+
+Not used: `crc32` (other polynomials than Mode S), half precision (`fphp`, `asimdhp`: not accurate enough for the
+same results), `aes`, `sha1`, `sha2`, `atomics`, `lrcpc` and `dcpop`. `pmull` could do the Mode S CRC; not tried.

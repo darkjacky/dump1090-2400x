@@ -82,6 +82,11 @@ armv8_neon_simd = gen.add_flavor(
     description = 'ARMv8-A, NEON, SIMD',
     compile_flags = ['-march=armv8-a+simd', '-ffast-math'],
     test_function = 'cpu_supports_armv8_simd')
+armv8_2_neon_simd = gen.add_flavor(
+    name = 'armv8_2_neon_simd',
+    description = 'ARMv8.2-A, NEON, SIMD, RDM, dot product',
+    compile_flags = ['-march=armv8.2-a+simd+dotprod', '-ffast-math'],
+    test_function = 'cpu_supports_armv8_2_simd')
 gen.add_flavor(
     name = 'x86_avx2',
     description = 'x86 with AVX2',
@@ -101,7 +106,7 @@ gen.add_mix(
 gen.add_mix(
     name = 'aarch64',
     description = 'ARM, 64-bit',
-    flavors = ['armv8_neon_simd', 'generic'],
+    flavors = ['armv8_neon_simd', 'armv8_2_neon_simd', 'generic'],
     wisdom_file = 'wisdom.aarch64')
 gen.add_mix(
     name = 'x86',
@@ -110,7 +115,7 @@ gen.add_mix(
     wisdom_file = 'wisdom.x86')
 
 gen.scan_impls('dsp/impl/*.generic.c')
-gen.scan_impls('dsp/impl/*.neon.c', flavors=[armv7a_neon_vfpv4, armv8_neon_simd])
+gen.scan_impls('dsp/impl/*.neon.c', flavors=[armv7a_neon_vfpv4, armv8_neon_simd, armv8_2_neon_simd])
 gen.scan_impls('dsp/impl/*.avx2.c', flavors=['x86_avx2'])
 gen.scan_benchmarks('dsp/impl/*.benchmark.c')
 

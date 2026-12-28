@@ -76,7 +76,9 @@ starch_coherent_decode_regentry starch_coherent_decode_registry[] = {
 #ifdef STARCH_MIX_AARCH64
     { 0, "neon_armv8_neon_simd", "armv8_neon_simd", starch_coherent_decode_neon_armv8_neon_simd, cpu_supports_armv8_simd },
     { 1, "generic_armv8_neon_simd", "armv8_neon_simd", starch_coherent_decode_generic_armv8_neon_simd, cpu_supports_armv8_simd },
-    { 2, "generic_generic", "generic", starch_coherent_decode_generic_generic, NULL },
+    { 2, "neon_armv8_2_neon_simd", "armv8_2_neon_simd", starch_coherent_decode_neon_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 3, "generic_armv8_2_neon_simd", "armv8_2_neon_simd", starch_coherent_decode_generic_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 4, "generic_generic", "generic", starch_coherent_decode_generic_generic, NULL },
 #endif /* STARCH_MIX_AARCH64 */
   
 #ifdef STARCH_MIX_ARM
@@ -154,7 +156,9 @@ starch_count_above_u16_regentry starch_count_above_u16_registry[] = {
 #ifdef STARCH_MIX_AARCH64
     { 0, "generic_armv8_neon_simd", "armv8_neon_simd", starch_count_above_u16_generic_armv8_neon_simd, cpu_supports_armv8_simd },
     { 1, "neon_armv8_neon_simd", "armv8_neon_simd", starch_count_above_u16_neon_armv8_neon_simd, cpu_supports_armv8_simd },
-    { 2, "generic_generic", "generic", starch_count_above_u16_generic_generic, NULL },
+    { 2, "generic_armv8_2_neon_simd", "armv8_2_neon_simd", starch_count_above_u16_generic_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 3, "neon_armv8_2_neon_simd", "armv8_2_neon_simd", starch_count_above_u16_neon_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 4, "generic_generic", "generic", starch_count_above_u16_generic_generic, NULL },
 #endif /* STARCH_MIX_AARCH64 */
   
 #ifdef STARCH_MIX_ARM
@@ -231,7 +235,9 @@ starch_decode_bits_regentry starch_decode_bits_registry[] = {
 #ifdef STARCH_MIX_AARCH64
     { 0, "neon_armv8_neon_simd", "armv8_neon_simd", starch_decode_bits_neon_armv8_neon_simd, cpu_supports_armv8_simd },
     { 1, "generic_armv8_neon_simd", "armv8_neon_simd", starch_decode_bits_generic_armv8_neon_simd, cpu_supports_armv8_simd },
-    { 2, "generic_generic", "generic", starch_decode_bits_generic_generic, NULL },
+    { 2, "neon_armv8_2_neon_simd", "armv8_2_neon_simd", starch_decode_bits_neon_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 3, "generic_armv8_2_neon_simd", "armv8_2_neon_simd", starch_decode_bits_generic_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 4, "generic_generic", "generic", starch_decode_bits_generic_generic, NULL },
 #endif /* STARCH_MIX_AARCH64 */
   
 #ifdef STARCH_MIX_ARM
@@ -309,7 +315,9 @@ starch_iqdata_conv_sc16_regentry starch_iqdata_conv_sc16_registry[] = {
 #ifdef STARCH_MIX_AARCH64
     { 0, "neon_armv8_neon_simd", "armv8_neon_simd", starch_iqdata_conv_sc16_neon_armv8_neon_simd, cpu_supports_armv8_simd },
     { 1, "generic_armv8_neon_simd", "armv8_neon_simd", starch_iqdata_conv_sc16_generic_armv8_neon_simd, cpu_supports_armv8_simd },
-    { 2, "generic_generic", "generic", starch_iqdata_conv_sc16_generic_generic, NULL },
+    { 2, "neon_armv8_2_neon_simd", "armv8_2_neon_simd", starch_iqdata_conv_sc16_neon_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 3, "generic_armv8_2_neon_simd", "armv8_2_neon_simd", starch_iqdata_conv_sc16_generic_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 4, "generic_generic", "generic", starch_iqdata_conv_sc16_generic_generic, NULL },
 #endif /* STARCH_MIX_AARCH64 */
   
 #ifdef STARCH_MIX_ARM
@@ -387,7 +395,9 @@ starch_iqdata_conv_sc16q11_regentry starch_iqdata_conv_sc16q11_registry[] = {
 #ifdef STARCH_MIX_AARCH64
     { 0, "neon_armv8_neon_simd", "armv8_neon_simd", starch_iqdata_conv_sc16q11_neon_armv8_neon_simd, cpu_supports_armv8_simd },
     { 1, "generic_armv8_neon_simd", "armv8_neon_simd", starch_iqdata_conv_sc16q11_generic_armv8_neon_simd, cpu_supports_armv8_simd },
-    { 2, "generic_generic", "generic", starch_iqdata_conv_sc16q11_generic_generic, NULL },
+    { 2, "neon_armv8_2_neon_simd", "armv8_2_neon_simd", starch_iqdata_conv_sc16q11_neon_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 3, "generic_armv8_2_neon_simd", "armv8_2_neon_simd", starch_iqdata_conv_sc16q11_generic_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 4, "generic_generic", "generic", starch_iqdata_conv_sc16q11_generic_generic, NULL },
 #endif /* STARCH_MIX_AARCH64 */
   
 #ifdef STARCH_MIX_ARM
@@ -465,7 +475,9 @@ starch_iqdata_conv_uc8_regentry starch_iqdata_conv_uc8_registry[] = {
 #ifdef STARCH_MIX_AARCH64
     { 0, "neon_armv8_neon_simd", "armv8_neon_simd", starch_iqdata_conv_uc8_neon_armv8_neon_simd, cpu_supports_armv8_simd },
     { 1, "generic_armv8_neon_simd", "armv8_neon_simd", starch_iqdata_conv_uc8_generic_armv8_neon_simd, cpu_supports_armv8_simd },
-    { 2, "generic_generic", "generic", starch_iqdata_conv_uc8_generic_generic, NULL },
+    { 2, "neon_armv8_2_neon_simd", "armv8_2_neon_simd", starch_iqdata_conv_uc8_neon_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 3, "generic_armv8_2_neon_simd", "armv8_2_neon_simd", starch_iqdata_conv_uc8_generic_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 4, "generic_generic", "generic", starch_iqdata_conv_uc8_generic_generic, NULL },
 #endif /* STARCH_MIX_AARCH64 */
   
 #ifdef STARCH_MIX_ARM
@@ -543,7 +555,9 @@ starch_locate_preamble_regentry starch_locate_preamble_registry[] = {
 #ifdef STARCH_MIX_AARCH64
     { 0, "neon_armv8_neon_simd", "armv8_neon_simd", starch_locate_preamble_neon_armv8_neon_simd, cpu_supports_armv8_simd },
     { 1, "generic_armv8_neon_simd", "armv8_neon_simd", starch_locate_preamble_generic_armv8_neon_simd, cpu_supports_armv8_simd },
-    { 2, "generic_generic", "generic", starch_locate_preamble_generic_generic, NULL },
+    { 2, "neon_armv8_2_neon_simd", "armv8_2_neon_simd", starch_locate_preamble_neon_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 3, "generic_armv8_2_neon_simd", "armv8_2_neon_simd", starch_locate_preamble_generic_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 4, "generic_generic", "generic", starch_locate_preamble_generic_generic, NULL },
 #endif /* STARCH_MIX_AARCH64 */
   
 #ifdef STARCH_MIX_ARM
@@ -620,7 +634,8 @@ starch_subtract_frame_regentry starch_subtract_frame_registry[] = {
   
 #ifdef STARCH_MIX_AARCH64
     { 0, "generic_armv8_neon_simd", "armv8_neon_simd", starch_subtract_frame_generic_armv8_neon_simd, cpu_supports_armv8_simd },
-    { 1, "generic_generic", "generic", starch_subtract_frame_generic_generic, NULL },
+    { 1, "generic_armv8_2_neon_simd", "armv8_2_neon_simd", starch_subtract_frame_generic_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 2, "generic_generic", "generic", starch_subtract_frame_generic_generic, NULL },
 #endif /* STARCH_MIX_AARCH64 */
   
 #ifdef STARCH_MIX_ARM
@@ -696,7 +711,9 @@ starch_timing_corr_regentry starch_timing_corr_registry[] = {
 #ifdef STARCH_MIX_AARCH64
     { 0, "neon_armv8_neon_simd", "armv8_neon_simd", starch_timing_corr_neon_armv8_neon_simd, cpu_supports_armv8_simd },
     { 1, "generic_armv8_neon_simd", "armv8_neon_simd", starch_timing_corr_generic_armv8_neon_simd, cpu_supports_armv8_simd },
-    { 2, "generic_generic", "generic", starch_timing_corr_generic_generic, NULL },
+    { 2, "neon_armv8_2_neon_simd", "armv8_2_neon_simd", starch_timing_corr_neon_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 3, "generic_armv8_2_neon_simd", "armv8_2_neon_simd", starch_timing_corr_generic_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 4, "generic_generic", "generic", starch_timing_corr_generic_generic, NULL },
 #endif /* STARCH_MIX_AARCH64 */
   
 #ifdef STARCH_MIX_ARM
@@ -773,7 +790,9 @@ starch_weakest_bits_regentry starch_weakest_bits_registry[] = {
 #ifdef STARCH_MIX_AARCH64
     { 0, "neon_armv8_neon_simd", "armv8_neon_simd", starch_weakest_bits_neon_armv8_neon_simd, cpu_supports_armv8_simd },
     { 1, "generic_armv8_neon_simd", "armv8_neon_simd", starch_weakest_bits_generic_armv8_neon_simd, cpu_supports_armv8_simd },
-    { 2, "generic_generic", "generic", starch_weakest_bits_generic_generic, NULL },
+    { 2, "neon_armv8_2_neon_simd", "armv8_2_neon_simd", starch_weakest_bits_neon_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 3, "generic_armv8_2_neon_simd", "armv8_2_neon_simd", starch_weakest_bits_generic_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 4, "generic_generic", "generic", starch_weakest_bits_generic_generic, NULL },
 #endif /* STARCH_MIX_AARCH64 */
   
 #ifdef STARCH_MIX_ARM
@@ -853,8 +872,12 @@ starch_magnitude_power_uc8_regentry starch_magnitude_power_uc8_registry[] = {
     { 2, "twopass_armv8_neon_simd", "armv8_neon_simd", starch_magnitude_power_uc8_twopass_armv8_neon_simd, cpu_supports_armv8_simd },
     { 3, "lookup_armv8_neon_simd", "armv8_neon_simd", starch_magnitude_power_uc8_lookup_armv8_neon_simd, cpu_supports_armv8_simd },
     { 4, "lookup_unroll_4_armv8_neon_simd", "armv8_neon_simd", starch_magnitude_power_uc8_lookup_unroll_4_armv8_neon_simd, cpu_supports_armv8_simd },
-    { 5, "twopass_generic", "generic", starch_magnitude_power_uc8_twopass_generic, NULL },
-    { 6, "lookup_generic", "generic", starch_magnitude_power_uc8_lookup_generic, NULL },
+    { 5, "neon_vrsqrte_armv8_2_neon_simd", "armv8_2_neon_simd", starch_magnitude_power_uc8_neon_vrsqrte_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 6, "twopass_armv8_2_neon_simd", "armv8_2_neon_simd", starch_magnitude_power_uc8_twopass_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 7, "lookup_armv8_2_neon_simd", "armv8_2_neon_simd", starch_magnitude_power_uc8_lookup_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 8, "lookup_unroll_4_armv8_2_neon_simd", "armv8_2_neon_simd", starch_magnitude_power_uc8_lookup_unroll_4_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 9, "twopass_generic", "generic", starch_magnitude_power_uc8_twopass_generic, NULL },
+    { 10, "lookup_generic", "generic", starch_magnitude_power_uc8_lookup_generic, NULL },
 #endif /* STARCH_MIX_AARCH64 */
   
 #ifdef STARCH_MIX_ARM
@@ -943,7 +966,10 @@ starch_magnitude_sc16_regentry starch_magnitude_sc16_registry[] = {
     { 1, "exact_float_generic", "generic", starch_magnitude_sc16_exact_float_generic, NULL },
     { 2, "exact_u32_armv8_neon_simd", "armv8_neon_simd", starch_magnitude_sc16_exact_u32_armv8_neon_simd, cpu_supports_armv8_simd },
     { 3, "exact_float_armv8_neon_simd", "armv8_neon_simd", starch_magnitude_sc16_exact_float_armv8_neon_simd, cpu_supports_armv8_simd },
-    { 4, "exact_u32_generic", "generic", starch_magnitude_sc16_exact_u32_generic, NULL },
+    { 4, "neon_vrsqrte_armv8_2_neon_simd", "armv8_2_neon_simd", starch_magnitude_sc16_neon_vrsqrte_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 5, "exact_u32_armv8_2_neon_simd", "armv8_2_neon_simd", starch_magnitude_sc16_exact_u32_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 6, "exact_float_armv8_2_neon_simd", "armv8_2_neon_simd", starch_magnitude_sc16_exact_float_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 7, "exact_u32_generic", "generic", starch_magnitude_sc16_exact_u32_generic, NULL },
 #endif /* STARCH_MIX_AARCH64 */
   
 #ifdef STARCH_MIX_ARM
@@ -1029,9 +1055,14 @@ starch_magnitude_sc16q11_regentry starch_magnitude_sc16q11_registry[] = {
     { 3, "exact_float_armv8_neon_simd", "armv8_neon_simd", starch_magnitude_sc16q11_exact_float_armv8_neon_simd, cpu_supports_armv8_simd },
     { 4, "11bit_table_armv8_neon_simd", "armv8_neon_simd", starch_magnitude_sc16q11_11bit_table_armv8_neon_simd, cpu_supports_armv8_simd },
     { 5, "12bit_table_armv8_neon_simd", "armv8_neon_simd", starch_magnitude_sc16q11_12bit_table_armv8_neon_simd, cpu_supports_armv8_simd },
-    { 6, "exact_u32_generic", "generic", starch_magnitude_sc16q11_exact_u32_generic, NULL },
-    { 7, "11bit_table_generic", "generic", starch_magnitude_sc16q11_11bit_table_generic, NULL },
-    { 8, "12bit_table_generic", "generic", starch_magnitude_sc16q11_12bit_table_generic, NULL },
+    { 6, "neon_vrsqrte_armv8_2_neon_simd", "armv8_2_neon_simd", starch_magnitude_sc16q11_neon_vrsqrte_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 7, "exact_u32_armv8_2_neon_simd", "armv8_2_neon_simd", starch_magnitude_sc16q11_exact_u32_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 8, "exact_float_armv8_2_neon_simd", "armv8_2_neon_simd", starch_magnitude_sc16q11_exact_float_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 9, "11bit_table_armv8_2_neon_simd", "armv8_2_neon_simd", starch_magnitude_sc16q11_11bit_table_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 10, "12bit_table_armv8_2_neon_simd", "armv8_2_neon_simd", starch_magnitude_sc16q11_12bit_table_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 11, "exact_u32_generic", "generic", starch_magnitude_sc16q11_exact_u32_generic, NULL },
+    { 12, "11bit_table_generic", "generic", starch_magnitude_sc16q11_11bit_table_generic, NULL },
+    { 13, "12bit_table_generic", "generic", starch_magnitude_sc16q11_12bit_table_generic, NULL },
 #endif /* STARCH_MIX_AARCH64 */
   
 #ifdef STARCH_MIX_ARM
@@ -1126,8 +1157,12 @@ starch_magnitude_uc8_regentry starch_magnitude_uc8_registry[] = {
     { 2, "lookup_armv8_neon_simd", "armv8_neon_simd", starch_magnitude_uc8_lookup_armv8_neon_simd, cpu_supports_armv8_simd },
     { 3, "lookup_unroll_4_armv8_neon_simd", "armv8_neon_simd", starch_magnitude_uc8_lookup_unroll_4_armv8_neon_simd, cpu_supports_armv8_simd },
     { 4, "exact_armv8_neon_simd", "armv8_neon_simd", starch_magnitude_uc8_exact_armv8_neon_simd, cpu_supports_armv8_simd },
-    { 5, "lookup_generic", "generic", starch_magnitude_uc8_lookup_generic, NULL },
-    { 6, "exact_generic", "generic", starch_magnitude_uc8_exact_generic, NULL },
+    { 5, "neon_vrsqrte_armv8_2_neon_simd", "armv8_2_neon_simd", starch_magnitude_uc8_neon_vrsqrte_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 6, "lookup_armv8_2_neon_simd", "armv8_2_neon_simd", starch_magnitude_uc8_lookup_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 7, "lookup_unroll_4_armv8_2_neon_simd", "armv8_2_neon_simd", starch_magnitude_uc8_lookup_unroll_4_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 8, "exact_armv8_2_neon_simd", "armv8_2_neon_simd", starch_magnitude_uc8_exact_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 9, "lookup_generic", "generic", starch_magnitude_uc8_lookup_generic, NULL },
+    { 10, "exact_generic", "generic", starch_magnitude_uc8_exact_generic, NULL },
 #endif /* STARCH_MIX_AARCH64 */
   
 #ifdef STARCH_MIX_ARM
@@ -1217,8 +1252,12 @@ starch_mean_power_u16_regentry starch_mean_power_u16_registry[] = {
     { 2, "float_armv8_neon_simd", "armv8_neon_simd", starch_mean_power_u16_float_armv8_neon_simd, cpu_supports_armv8_simd },
     { 3, "u64_armv8_neon_simd", "armv8_neon_simd", starch_mean_power_u16_u64_armv8_neon_simd, cpu_supports_armv8_simd },
     { 4, "neon_float_armv8_neon_simd", "armv8_neon_simd", starch_mean_power_u16_neon_float_armv8_neon_simd, cpu_supports_armv8_simd },
-    { 5, "float_generic", "generic", starch_mean_power_u16_float_generic, NULL },
-    { 6, "u32_generic", "generic", starch_mean_power_u16_u32_generic, NULL },
+    { 5, "u32_armv8_2_neon_simd", "armv8_2_neon_simd", starch_mean_power_u16_u32_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 6, "float_armv8_2_neon_simd", "armv8_2_neon_simd", starch_mean_power_u16_float_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 7, "u64_armv8_2_neon_simd", "armv8_2_neon_simd", starch_mean_power_u16_u64_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 8, "neon_float_armv8_2_neon_simd", "armv8_2_neon_simd", starch_mean_power_u16_neon_float_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 9, "float_generic", "generic", starch_mean_power_u16_float_generic, NULL },
+    { 10, "u32_generic", "generic", starch_mean_power_u16_u32_generic, NULL },
 #endif /* STARCH_MIX_AARCH64 */
   
 #ifdef STARCH_MIX_ARM
@@ -1305,7 +1344,9 @@ starch_upsample12_regentry starch_upsample12_registry[] = {
 #ifdef STARCH_MIX_AARCH64
     { 0, "neon_armv8_neon_simd", "armv8_neon_simd", starch_upsample12_neon_armv8_neon_simd, cpu_supports_armv8_simd },
     { 1, "generic_armv8_neon_simd", "armv8_neon_simd", starch_upsample12_generic_armv8_neon_simd, cpu_supports_armv8_simd },
-    { 2, "generic_generic", "generic", starch_upsample12_generic_generic, NULL },
+    { 2, "neon_armv8_2_neon_simd", "armv8_2_neon_simd", starch_upsample12_neon_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 3, "generic_armv8_2_neon_simd", "armv8_2_neon_simd", starch_upsample12_generic_armv8_2_neon_simd, cpu_supports_armv8_2_simd },
+    { 4, "generic_generic", "generic", starch_upsample12_generic_generic, NULL },
 #endif /* STARCH_MIX_AARCH64 */
   
 #ifdef STARCH_MIX_ARM

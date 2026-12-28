@@ -27,10 +27,12 @@
 
 set_source_files_properties(dsp/generated/flavor.armv8_neon_simd.c PROPERTIES COMPILE_OPTIONS "-march=armv8-a+simd;-ffast-math")
 
+set_source_files_properties(dsp/generated/flavor.armv8_2_neon_simd.c PROPERTIES COMPILE_OPTIONS "-march=armv8.2-a+simd+dotprod;-ffast-math")
+
 set_source_files_properties(dsp/generated/flavor.generic.c PROPERTIES COMPILE_OPTIONS "")
 
 macro(add_starch_library target)
-  add_library(${target} ${ARGN} dsp/generated/flavor.armv8_neon_simd.c dsp/generated/flavor.generic.c dsp/generated/dispatcher.c)
+  add_library(${target} ${ARGN} dsp/generated/flavor.armv8_neon_simd.c dsp/generated/flavor.armv8_2_neon_simd.c dsp/generated/flavor.generic.c dsp/generated/dispatcher.c)
   target_include_directories(${target} PRIVATE "dsp/generated")
   target_compile_definitions(${target} PUBLIC "STARCH_MIX_AARCH64")
 endmacro()

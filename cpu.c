@@ -68,6 +68,16 @@ int cpu_supports_armv8_simd(void)
 #endif
 }
 
+int cpu_supports_armv8_2_simd(void)
+{
+#if defined(HAVE_ARM64_AUXV) && defined(HWCAP_ASIMDRDM) && defined(HWCAP_ASIMDDP)
+    unsigned long hwcaps = getauxval(AT_HWCAP);
+    return (hwcaps & HWCAP_ASIMD) && (hwcaps & HWCAP_ASIMDRDM) && (hwcaps & HWCAP_ASIMDDP);
+#else
+    return 0;
+#endif
+}
+
 int cpu_supports_avx(void)
 {
 #ifdef HAVE_X86_CPUID
