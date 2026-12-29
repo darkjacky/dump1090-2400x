@@ -685,7 +685,7 @@ bool airspyOpen()
     }
     reopened = true;
     return check("setting the sample rate", lib.set_samplerate(device, setting)) &&
-           airspySetGain(gain) == gain &&
+           check("setting the gain", lib.set_linearity_gain(device, (uint8_t) gain)) &&
            check("setting the bias tee", lib.set_rf_bias(device, opt.bias)) &&
            check("setting the frequency", lib.set_freq(device, (uint32_t) Modes.freq));
 }

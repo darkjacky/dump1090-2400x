@@ -523,6 +523,7 @@ static void modesSendRawOutput(struct modesMessage *mm, struct aircraft *a) {
     if ((a && !a->reliable) && !mm->reliable)
         return;
 
+    static const char hex[16] = "0123456789ABCDEF";
     int msgLen = mm->msgbits / 8;
     char *p = prepareWrite(&Modes.raw_out, msgLen*2 + 15);
     if (!p)
@@ -530,16 +531,16 @@ static void modesSendRawOutput(struct modesMessage *mm, struct aircraft *a) {
 
     if (Modes.mlat && mm->timestampMsg) {
         /* timestamp, big-endian */
-        sprintf(p, "@%012" PRIX64,
-                mm->timestampMsg);
-        p += 13;
+        *p++ = '@';
+        for (int shift = 44; shift >= 0; shift -= 4)
+            *p++ = hex[(mm->timestampMsg >> shift) & 15];
     } else
         *p++ = '*';
 
     unsigned char *msg = mm->msg;
     for (int j = 0; j < msgLen; j++) {
-        sprintf(p, "%02X", msg[j]);
-        p += 2;
+        *p++ = hex[msg[j] >> 4];
+        *p++ = hex[msg[j] & 15];
     }
 
     *p++ = ';';

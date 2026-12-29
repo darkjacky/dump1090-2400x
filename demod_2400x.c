@@ -51,6 +51,8 @@ static void profReport(void)
 
 #ifdef __ARM_NEON
 #include <arm_neon.h>
+#elif defined(__SSE2__)
+#include <emmintrin.h>
 #endif
 #include "dsp/helpers/demod2400x_dsp.h"
 #include "dsp/helpers/demod2400x_coeffs.h"
@@ -381,28 +383,32 @@ static inline __attribute__((always_inline)) int isPeak(const uint8_t *metric, i
 }
 
 
-// Number of zero bytes at the start of the 8 at 'm' (0..8). locate_preamble() zeroes metrics
-// below PEAMBLE_THRES, so none of those can be a peak
-static inline __attribute__((always_inline)) int leadingZeros8(const uint8_t *m)
+// First peak from position p up to and including 'last', or last + 1 (p if that's already more). The
+// metric is 0 below the threshold, so a value above the next one isn't
+static inline __attribute__((always_inline)) int nextPeak(const uint8_t *metric, int p, int last)
 {
-    uint64_t x;
-    memcpy(&x, m, sizeof(x));
-    if (!x)
-        return 8;
-#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-    return __builtin_ctzll(x) / 8;
+#if defined(__ARM_NEON) || defined(__SSE2__)
+    for (; p + 15 <= last; p += 16) {
+        const uint8_t *m = metric + p;
+#ifdef __ARM_NEON
+        const uint8x16_t v = vld1q_u8(m);
+        const uint8x16_t peak = vandq_u8(vcgeq_u8(v, vld1q_u8(m - 1)), vcgtq_u8(v, vld1q_u8(m + 1)));
+        const uint64_t bits = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(peak), 4)), 0);
+        if (bits)
+            return p + __builtin_ctzll(bits) / 4;
 #else
-    return __builtin_clzll(x) / 8;
+        const __m128i v = _mm_loadu_si128((const __m128i *) m);
+        const __m128i before = _mm_loadu_si128((const __m128i *) (m - 1)), after = _mm_loadu_si128((const __m128i *) (m + 1));
+        const __m128i ge = _mm_cmpeq_epi8(_mm_max_epu8(v, before), v), le = _mm_cmpeq_epi8(_mm_max_epu8(v, after), after);
+        const unsigned bits = (unsigned) _mm_movemask_epi8(_mm_andnot_si128(le, ge));
+        if (bits)
+            return p + __builtin_ctz(bits);
 #endif
-}
-
-
-// Are the 64 bytes at 'm' all zero?
-static inline __attribute__((always_inline)) int allZero64(const uint8_t *m)
-{
-    uint64_t x[8];
-    memcpy(x, m, sizeof(x));
-    return !(x[0] | x[1] | x[2] | x[3] | x[4] | x[5] | x[6] | x[7]);
+    }
+#endif
+    while (p <= last && !isPeak(metric, p))
+        ++p;
+    return p;
 }
 
 
@@ -662,6 +668,31 @@ _Static_assert(WEAK_BITS <= 16 && DEEP_BITS <= 16 && DEEP_PARITY_BITS <= DEEP_BI
 #define DEEP_SETS (1 + DEEP_BITS + DEEP_BITS * (DEEP_BITS - 1) / 2)
 #define DEEP_HASH 512
 
+// Can flipping some of these n bits (up to 'flips') give an address that is known? This rules out most
+// noise before the work that takes time. 1 if there are too many possibilities to try
+static int addressPossible(const uint8_t *msg, const int *bit, int n, int flips)
+{
+    enum { MANY = 6 };
+    uint32_t aa[1 << MANY];
+    int k = 1;
+    aa[0] = ((uint32_t) msg[1] << 16) | ((uint32_t) msg[2] << 8) | msg[3];
+    if (icaoFilterTest(aa[0]))
+        return 1;
+    for (int i = 0; i < n; i++) {
+        if (bit[i] < 8 || bit[i] >= 32)
+            continue;
+        if (k == 1 << MANY)
+            return 1;
+        for (int j = 0; j < k; j++) {
+            aa[k + j] = aa[j] ^ 1U << (31 - bit[i]);
+            if (__builtin_popcount((unsigned) (k + j)) <= flips && icaoFilterTest(aa[k + j]))
+                return 1;
+        }
+        k *= 2;
+    }
+    return 0;
+}
+
 static int repairDeep(int pos, uint8_t *msg, const uint8_t *udata, int nt)
 {
     const uint32_t parity = (1U << 0) | (1U << 4) | (1U << 5) | (1U << 16) | (1U << 20) | (1U << 21);
@@ -676,6 +707,8 @@ static int repairDeep(int pos, uint8_t *msg, const uint8_t *udata, int nt)
     const int n = is_parity ? DEEP_PARITY_BITS : df == 11 ? DF11_BITS : DEEP_BITS;
     int bit[DEEP_BITS], c[DEEP_BITS];
     starch_weakest_bits(u, msg, bits, n, bit, c);
+    if (!is_parity && !addressPossible(msg, bit, n, 4))
+        return 0;
 
     const uint32_t syndrome = modesChecksum(msg, bits);
     uint32_t syn[DEEP_BITS];
@@ -917,26 +950,32 @@ static int fillBits(int pos, uint8_t *msg, const uint8_t *udata, int nt, uint64_
         hit += MAX(u[2 * b], u[2 * b + 1]);
     hit /= BITS;
 
-    // The first WANT in order. Not the DF
-    int key[WANT], bit[WANT], cost[WANT], n = 0;
+    // The first WANT in order. Not the DF. Sorted as one value: key, bit, cost
+    enum { KEY0 = 256 };
+    uint32_t all[BITS], top[WANT];
     for (int b = 5; b < BITS; b++) {
         const int x = u[2 * b], y = u[2 * b + 1], low = MIN(x, y);
-        int c = abs(x - y);
-        if ((x > y) != ((msg[b >> 3] >> (7 - (b & 7))) & 1))
-            c >>= 2;
-        const int k = low > hit ? -low : c;
-        if (n == WANT && k >= key[n - 1])
+        const int c = abs(x - y) >> ((x > y) != ((msg[b >> 3] >> (7 - (b & 7))) & 1) ? 2 : 0);
+        all[b] = (uint32_t) (KEY0 + (low > hit ? -low : c)) << 16 | (uint32_t) b << 8 | (uint32_t) c;
+    }
+    int n = 0;
+    for (int b = 5; b < BITS; b++) {
+        const uint32_t v = all[b];
+        if (n == WANT && v >= top[n - 1])
             continue;
         int i = n < WANT ? n++ : n - 1;
-        for (; i && key[i - 1] > k; i--) {
-            key[i] = key[i - 1];
-            bit[i] = bit[i - 1];
-            cost[i] = cost[i - 1];
-        }
-        key[i] = k;
-        bit[i] = b;
-        cost[i] = c;
+        for (; i && top[i - 1] > v; i--)
+            top[i] = top[i - 1];
+        top[i] = v;
     }
+    int key[WANT], bit[WANT], cost[WANT];
+    for (int i = 0; i < WANT; i++) {
+        key[i] = (int) (top[i] >> 16) - KEY0;
+        bit[i] = (top[i] >> 8) & 255;
+        cost[i] = top[i] & 255;
+    }
+    if (!addressPossible(msg, bit, WANT, WANT))
+        return 0;
 
     // Gaussian elimination: row[k] is a sum of syndromes with its highest bit at k, with[k] says of which bits
     uint32_t row[24] = { 0 }, with[24] = { 0 };
@@ -1123,9 +1162,13 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
                 score = s2;
             }
         }
+        // Trying the same bits again gives the same result
+#define SAME_BITS (rho2 >= COHERENT_RHO2 && !memcmp(coherent, mag_c->msg, dfIn(1U << 11, coherent) ? MODES_SHORT_MSG_BYTES : MODES_LONG_MSG_BYTES))
         // The coherent bits first, then the magnitude ones, which are all there is if the
         // carrier wasn't coherent
         for (int k = rho2 >= COHERENT_RHO2 ? 0 : 1; Modes.decoder.deep_repair && score < SR_ACCEPT_THRESHOLD && k < 2; k++) {
+            if (k && SAME_BITS)
+                break;
             if (k)
                 cc = *c;
             memcpy(received, cc.msg, sizeof(received));
@@ -1136,6 +1179,8 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
         }
         // Then fill in what something else hit, in the same order
         for (int k = rho2 >= COHERENT_RHO2 ? 0 : 1; Modes.subtract && Modes.decoder.nfix_crc && score < SR_ACCEPT_THRESHOLD && k < 2; k++) {
+            if (k && SAME_BITS)
+                break;
             memcpy(received, k ? c->msg : coherent, sizeof(received));
             if (k)
                 cc = *c;
@@ -1153,7 +1198,8 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
 
     if (score < SR_ACCEPT_THRESHOLD) {
 #ifdef DEMOD_2400X_COHERENT
-        dumpFrame(iq, mag->validLength, c, 0, score, 0, NULL, st->udata, nt);
+        if (COHERENT_SAMPLES)
+            dumpFrame(iq, mag->validLength, c, 0, score, 0, NULL, st->udata, nt);
 #endif
         if (score >= SR_UNKNOWN_THRESHOLD)
             Modes.stats_current.demod_rejected_unknown_icao++;
@@ -1194,7 +1240,7 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
     if (Modes.decoder.deep_repair && mm.msgtype == 11 && !mm.correctedbits)
         iidAdd(mm.IID);
 
-    if (c == mag_c)
+    if (COHERENT_SAMPLES && c == mag_c)
         dumpFrame(iq, mag->validLength, c, 1, score, mm.addr, mm.msg, st->udata, nt);
 
     // Diagnostic: bit errors of the magnitude and coherent decoders on frames whose
@@ -1293,19 +1339,9 @@ static double searchFrames(const struct mag_buf *mag, struct staticdata_t *st, i
 
     for (p = MAX(1, st->next_start); p <= last; p++) {
 
-        // Most of the metric is noise below the threshold: skip it 8 at a time
-        int zeros = 0;
-        while (p + 63 <= last && allZero64(st->metric + p))
-            p += 64;
-        while (p + 7 <= last && (zeros = leadingZeros8(st->metric + p)) == 8)
-            p += 8;
-        if (p + 7 <= last)
-            p += zeros;
+        p = nextPeak(st->metric, p, last);
         if (p > last)
             break;
-
-        if (!isPeak(st->metric, p))
-            continue;
         if (second_pass) {
             int k = 0;
             while (k < removed_n && abs(removed[k].pos - p) > 30)

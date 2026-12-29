@@ -167,7 +167,17 @@ static int prepareSubtable(struct errorinfo *table, int n, int maxsize, int offs
     return n;
 }
 
-static int flagCollisions(struct errorinfo *table, int tablesize, int offset, int startbit, int endbit, uint32_t base_syndrome, int error_bit, int first_error, int last_error)
+// One bit per value of a syndrome's low 16 bits: set if any correctable syndrome has them.
+// Nearly all syndromes of undecodable messages are ruled out here, without a search.
+
+static void prepareSyndromeFilter(uint8_t *filter, const struct errorinfo *table, int size)
+{
+    memset(filter, 0, 8192);
+    for (int i = 0; i < size; ++i)
+        filter[(table[i].syndrome & 0xffff) >> 3] |= (uint8_t) (1 << (table[i].syndrome & 7));
+}
+
+static int flagCollisions(const uint8_t *filter, struct errorinfo *table, int tablesize, int offset, int startbit, int endbit, uint32_t base_syndrome, int error_bit, int first_error, int last_error)
 {
     int i = 0;
     int count = 0;
@@ -180,7 +190,7 @@ static int flagCollisions(struct errorinfo *table, int tablesize, int offset, in
 
         ei.syndrome = base_syndrome ^ single_bit_syndrome[i + offset];
 
-        if (error_bit >= first_error) {
+        if (error_bit >= first_error && ((filter[(ei.syndrome & 0xffff) >> 3] >> (ei.syndrome & 7)) & 1)) {
             struct errorinfo *collision = bsearch(&ei, table, tablesize, sizeof(struct errorinfo), syndrome_compare);
             if (collision != NULL && collision->errors != -1) {
                 ++count;
@@ -188,7 +198,7 @@ static int flagCollisions(struct errorinfo *table, int tablesize, int offset, in
             }
         }
 
-        count += flagCollisions(table, tablesize, offset, i+1, endbit, ei.syndrome, error_bit + 1, first_error, last_error);
+        count += flagCollisions(filter, table, tablesize, offset, i+1, endbit, ei.syndrome, error_bit + 1, first_error, last_error);
     }
 
     return count;
@@ -263,7 +273,7 @@ static struct errorinfo *prepareErrorTable(int bits, int max_correct, int max_de
     for (i = 0, j = 0; i < usedsize; ++i) {
         if (i < usedsize-1 && table[i+1].syndrome == table[i].syndrome) {
             // skip over this entry and all collisions
-            while (i < usedsize && table[i+1].syndrome == table[i].syndrome)
+            while (i < usedsize-1 && table[i+1].syndrome == table[i].syndrome)
                 ++i;
 
             // now table[i] is the last duplicate
@@ -290,7 +300,9 @@ static struct errorinfo *prepareErrorTable(int bits, int max_correct, int max_de
         fprintf(stderr, "Flagging collisions between %d - %d bits..\n", max_correct+1, max_detect);
 #endif
 
-        flagged = flagCollisions(table, usedsize, 112 - bits, 0, bits, 0, 1, max_correct+1, max_detect);
+        uint8_t filter[8192];
+        prepareSyndromeFilter(filter, table, usedsize);
+        flagged = flagCollisions(filter, table, usedsize, 112 - bits, 0, bits, 0, 1, max_correct+1, max_detect);
 
 #ifdef CRCDEBUG
         fprintf(stderr, "Flagged %d collisions for removal.\n", flagged);
@@ -367,16 +379,6 @@ static struct errorinfo *prepareErrorTable(int bits, int max_correct, int max_de
 #endif
 
     return table;
-}
-
-// One bit per value of a syndrome's low 16 bits: set if any correctable syndrome has them.
-// Nearly all syndromes of undecodable messages are ruled out here, without a search.
-
-static void prepareSyndromeFilter(uint8_t *filter, const struct errorinfo *table, int size)
-{
-    memset(filter, 0, 8192);
-    for (int i = 0; i < size; ++i)
-        filter[(table[i].syndrome & 0xffff) >> 3] |= (uint8_t) (1 << (table[i].syndrome & 7));
 }
 
 // Precompute syndrome tables for 56- and 112-bit messages, and use them.
