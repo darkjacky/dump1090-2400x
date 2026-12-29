@@ -44,6 +44,11 @@ RECEIVER_SERIAL=
 # may change over time
 # Airspy: 0 to 21, not dB. Empty: 13
 RECEIVER_GAIN=60
+# RTL-SDR: this is the gain of the tuner's LNA and mixer. Its third amplifier, the VGA, comes on top of
+# it, with 0.5 dB (it was 16.3 dB in older versions). With a FIXED gain, use about 16 dB more here than
+# before. If the gain is at its maximum and you receive less than before, which can happen without a
+# preamplifier, raise the VGA gain below: EXTRA_OPTIONS="--rtlsdr-vga-gain 16.3"
+# See /usr/share/doc/dump1090-fa/README.adaptive-gain.md
 
 # Adjust gain to try to achieve optimal dynamic range / noise floor?
 # Airspy: lower the gain if there is too much noise, raise it if there is room. Empty: yes

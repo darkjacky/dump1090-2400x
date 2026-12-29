@@ -15,4 +15,6 @@ which is licensed under the GPL:
     with this program; if not, write to the Free Software Foundation, Inc.,
     51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
-The upstream source is available at https://github.com/steve-m/librtlsdr 
+The upstream source is available at https://gitea.osmocom.org/sdr/rtl-sdr
+This version has changes; its source is in librtlsdr/ of the dump1090 source,
+and librtlsdr/README.md says what they are 

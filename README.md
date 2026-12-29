@@ -94,7 +94,7 @@ on a Pi 4 or Pi 5 and 2.8 times on a Pi 3B.
 ## Building under bullseye, buster, or stretch
 
 ```bash
-$ sudo apt-get install build-essential fakeroot debhelper librtlsdr-dev pkg-config libncurses5-dev libbladerf-dev libhackrf-dev liblimesuite-dev libsoapysdr-dev devscripts
+$ sudo apt-get install build-essential fakeroot debhelper libusb-1.0-0-dev pkg-config libncurses5-dev libbladerf-dev libhackrf-dev liblimesuite-dev libsoapysdr-dev devscripts
 $ ./prepare-build.sh bullseye    # or buster, or stretch
 $ cd package-bullseye            # or buster, or stretch
 $ dpkg-buildpackage -b --no-sign
@@ -129,7 +129,10 @@ install them (and a method for starting them) yourself.
 libbladeRF.
 
 ``make RTLSDR=no`` will disable rtl-sdr support and remove the dependency on
-librtlsdr.
+libusb.
+
+``make RTLSDR_BUNDLED=no`` will use the installed librtlsdr instead of the copy in
+[librtlsdr/](librtlsdr/README.md), which has a few fixes.
 
 ``make HACKRF=no`` will disable HackRF support and remove the dependency on 
 libhackrf.
@@ -148,7 +151,7 @@ install libairspy (`libairspy0` on Debian). See [README-multi.md](README-multi.m
 Minimal testing on Mojave 10.14.6, YMMV.
 
 ```
-$ brew install librtlsdr
+$ brew install libusb
 $ brew install libbladerf
 $ brew install hackrf
 $ brew install pkg-config
@@ -162,7 +165,6 @@ Minimal testing on 12.1-RELEASE, YMMV.
 ```
 # pkg install gmake
 # pkg install pkgconf
-# pkg install rtl-sdr
 # pkg install bladerf
 # pkg install hackrf
 $ gmake

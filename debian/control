@@ -4,7 +4,6 @@ Priority: extra
 Maintainer: darkjacky <6249395+darkjacky@users.noreply.github.com>
 XSBC-Original-Maintainer: Oliver Jowett <oliver.jowett@flightaware.com>
 Build-Depends: debhelper(>=12),
-  librtlsdr-dev <!custom> <rtlsdr>,
   libbladerf-dev <!custom> <bladerf>,
   libhackrf-dev <!custom> <hackrf>,
   liblimesuite-dev <!custom> <limesdr>,

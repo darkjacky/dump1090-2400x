@@ -51,6 +51,7 @@
 #include "dump1090.h"
 #include "sdr_rtlsdr.h"
 
+#include <limits.h>
 #include <rtl-sdr.h>
 
 #if defined(__arm__) || defined(__aarch64__)
@@ -58,11 +59,21 @@
 #  define USE_BOUNCE_BUFFER
 #endif
 
+// Gain of the tuner's VGA, after its LNA and mixer. The driver's is 16.3 dB, which leaves less for those two, where
+// more gain means less noise. In a test of 2 hours with automatic gain, 0.5 and 7.7 dB both gave about 0.5% more
+// messages. See README.adaptive-gain.md for who needs another value
+#define RTLSDR_VGA_GAIN 0.5
+#define RTLSDR_VGA_GAIN_AGC 26.5     // the driver's with tuner AGC
+
+#define VGA_NOT_SET INT_MIN
+
 static struct {
     rtlsdr_dev_t *dev;
     bool digital_agc;
     int ppm_error;
     int direct_sampling;
+    double vga_gain;             // dB, VGA of an R820T or R828D
+    int vga_gain_now;            // in tenths of a dB, VGA_NOT_SET if not set yet
     uint8_t *bounce_buffer;
     iq_convert_fn converter;
     struct converter_state *converter_state;
@@ -85,6 +96,8 @@ void rtlsdrInitConfig()
     RTLSDR.digital_agc = false;
     RTLSDR.ppm_error = 0;
     RTLSDR.direct_sampling = 0;
+    RTLSDR.vga_gain = RTLSDR_VGA_GAIN;
+    RTLSDR.vga_gain_now = VGA_NOT_SET;
     RTLSDR.bounce_buffer = NULL;
     RTLSDR.converter = NULL;
     RTLSDR.converter_state = NULL;
@@ -165,6 +178,7 @@ void rtlsdrShowHelp()
     printf("--enable-agc             enable digital AGC (not tuner AGC!)\n");
     printf("--ppm <correction>       set oscillator frequency correction in PPM\n");
     printf("--direct <0|1|2>         set direct sampling mode\n");
+    printf("--rtlsdr-vga-gain <dB>   set the VGA gain of an R820T or R828D tuner, -4.7 to 40.8 (default: %.1f)\n", RTLSDR_VGA_GAIN);
     printf("\n");
 }
 
@@ -179,6 +193,8 @@ bool rtlsdrHandleOption(int argc, char **argv, int *jptr)
         RTLSDR.ppm_error = atoi(argv[++j]);
     } else if (!strcmp(argv[j], "--direct") && more) {
         RTLSDR.direct_sampling = atoi(argv[++j]);
+    } else if (!strcmp(argv[j], "--rtlsdr-vga-gain") && more) {
+        RTLSDR.vga_gain = atof(argv[++j]);
     } else {
         return false;
     }
@@ -276,6 +292,7 @@ bool rtlsdrOpen(void)
             }
         }
 
+        RTLSDR.vga_gain_now = VGA_NOT_SET;
         rtlsdrSetGain(selected);
     }
 
@@ -448,6 +465,20 @@ double rtlsdrGetGainDb(int step)
     return RTLSDR.gains[step] / 10.0;
 }
 
+// The installed librtlsdr can be one that ignores this
+static void setVgaGain(double db)
+{
+    const enum rtlsdr_tuner tuner = rtlsdr_get_tuner_type(RTLSDR.dev);
+    const int gain = (int) lround(db * 10);
+    if ((tuner != RTLSDR_TUNER_R820T && tuner != RTLSDR_TUNER_R828D) || gain == RTLSDR.vga_gain_now)
+        return;
+    if (rtlsdr_set_tuner_if_gain(RTLSDR.dev, 0, gain) < 0) {
+        fprintf(stderr, "rtlsdr: failed to set the VGA gain to %.1f dB\n", db);
+        return;
+    }
+    RTLSDR.vga_gain_now = gain;
+}
+
 int rtlsdrSetGain(int step)
 {
     if (RTLSDR.gain_steps <= 0 || !RTLSDR.dev)
@@ -463,6 +494,7 @@ int rtlsdrSetGain(int step)
             fprintf(stderr, "rtlsdr: failed to enable tuner AGC\n");
             return RTLSDR.current_gain;
         }            
+        setVgaGain(RTLSDR_VGA_GAIN_AGC);
 
         fprintf(stderr, "rtlsdr: tuner gain set to about %.1f dB (gain step %d) (tuner AGC enabled)\n", RTLSDR.gains[step] / 10.0, step);
     } else {
@@ -475,6 +507,8 @@ int rtlsdrSetGain(int step)
             fprintf(stderr, "rtlsdr: failed to set tuner gain to %.1fdB\n", RTLSDR.gains[step] / 10.0);
             return RTLSDR.current_gain;
         }
+
+        setVgaGain(RTLSDR.vga_gain);
 
         fprintf(stderr, "rtlsdr: tuner gain set to %.1f dB (gain step %d)\n", RTLSDR.gains[step] / 10.0, step);
     }

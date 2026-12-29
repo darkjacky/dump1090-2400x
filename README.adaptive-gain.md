@@ -123,6 +123,52 @@ adjust the gain within this range. To set this:
 If you know approximately where the gain should be, then a good starting point would be
 to set the max and min adaptive gain to +/- 10dB around your gain setting.
 
+## VGA gain of an RTL-SDR
+
+The tuner of an RTL-SDR has three amplifiers, in this order:
+
+| Amplifier | Set by |
+|---|---|
+| LNA (low noise amplifier) | the receiver gain: `RECEIVER_GAIN`, `--gain` or adaptive gain |
+| Mixer | the same setting, together with the LNA |
+| VGA (variable gain amplifier) | `--rtlsdr-vga-gain <dB>`, **default 0.5** |
+
+The receiver gain in the settings and in the log is only that of the LNA and mixer. The VGA comes on top of it.
+
+**Most people don't need to change this.** The driver normally has the VGA fixed at 16.3 dB. With less there, adaptive
+gain can give the LNA and mixer more, and amplifying early adds less noise. In a test of 2 hours with an RTL-SDR that
+has a built-in preamplifier, 0.5 dB and 7.7 dB both gave about 0.5% more messages than 16.3 dB. There was no clear
+difference between those two.
+
+### When to change it
+
+* **You upgraded and use a fixed gain** (`ADAPTIVE_DYNAMIC_RANGE=no`): the same `RECEIVER_GAIN` now gives a signal that
+  is 15.8 dB weaker. Raise `RECEIVER_GAIN` by about 16 dB, or use `--rtlsdr-vga-gain 16.3` to get exactly what you had.
+* **The gain is at its maximum and you receive less than before**: that can happen without a preamplifier, or with a
+  long cable or a small antenna. The LNA and mixer can't go higher then, so the VGA has to make up for it. Try 7.7, and
+  then 16.3. With adaptive gain, look in the log: is it nearly always at 49.6 dB, or at 58.6 (tuner AGC)?
+* **Strong aircraft nearby are lost while weak ones are fine**: the LNA and mixer may be overloaded. A higher VGA gain
+  makes adaptive gain choose less for those two. Lowering `ADAPTIVE_MAX_GAIN` is another way.
+
+### How to change it
+
+In `/etc/default/dump1090-fa`, and then restart dump1090-fa:
+
+    EXTRA_OPTIONS="--rtlsdr-vga-gain 7.7"
+
+The tuner has these steps, and the nearest one is used: -4.7, -2.1, 0.5, 3.5, 7.7, 11.2, 13.6, 14.9, 16.3, 19.5, 23.1,
+26.5, 30.0, 33.7, 37.2 and 40.8 dB.
+
+Compare the number of messages over at least a day, because the traffic changes a lot from hour to hour.
+
+### Limits
+
+* Only for the R820T, R820T2, R860 and R828D tuners, which nearly all current RTL-SDRs have. It does nothing for others.
+* With tuner AGC, which is what the highest gain step is (`RECEIVER_GAIN=60` without adaptive gain), the VGA gain is
+  always 26.5 dB, as in the driver.
+* It needs the driver that is built into this version. With `make RTLSDR_BUNDLED=no`, an installed librtlsdr may
+  ignore it and use 16.3 dB.
+
 ## Reducing the CPU cost of adaptive gain
 
 The measurements needed to adjust gain have a CPU cost, and on slower

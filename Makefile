@@ -14,12 +14,21 @@ SDR_OBJ = cpu.o sdr.o fifo.o sdr_ifile.o dsp/helpers/tables.o
 # needed when running
 AIRSPY ?= no
 
+# The RTL-SDR driver: our own copy (see librtlsdr/README.md), or no for the installed librtlsdr
+ifdef RTLSDR_PREFIX
+  RTLSDR_BUNDLED ?= no
+else
+  RTLSDR_BUNDLED ?= yes
+endif
+
 # Try to autodetect available libraries via pkg-config if no explicit setting was used
 PKGCONFIG=$(shell pkg-config --version >/dev/null 2>&1 && echo "yes" || echo "no")
 ifeq ($(PKGCONFIG), yes)
   ifndef RTLSDR
     ifdef RTLSDR_PREFIX
       RTLSDR := yes
+    else ifeq ($(RTLSDR_BUNDLED), yes)
+      RTLSDR := $(shell pkg-config --exists libusb-1.0 && echo "yes" || echo "no")
     else
       RTLSDR := $(shell pkg-config --exists librtlsdr && echo "yes" || echo "no")
     endif
@@ -100,11 +109,17 @@ endif
 RTLSDR ?= yes
 BLADERF ?= yes
 
+RTLSDR_OBJ := $(patsubst %.c,%.o,$(wildcard librtlsdr/*.c))
+
 ifeq ($(RTLSDR), yes)
   SDR_OBJ += sdr_rtlsdr.o
   DUMP1090_CPPFLAGS += -DENABLE_RTLSDR
 
-  ifdef RTLSDR_PREFIX
+  ifeq ($(RTLSDR_BUNDLED), yes)
+    SDR_OBJ += $(RTLSDR_OBJ)
+    DUMP1090_CPPFLAGS += -Ilibrtlsdr
+    LIBS_SDR += $(shell pkg-config --libs-only-L libusb-1.0 2>/dev/null) $(LIBS_USB)
+  else ifdef RTLSDR_PREFIX
     DUMP1090_CPPFLAGS += -I$(RTLSDR_PREFIX)/include
     ifeq ($(STATIC), yes)
       LIBS_SDR += -L$(RTLSDR_PREFIX)/lib -Wl,-Bstatic -lrtlsdr -Wl,-Bdynamic $(LIBS_USB)
@@ -208,6 +223,7 @@ showconfig:
 	@echo "  Architecture:     $(ARCH)" >&2
 	@echo "  DSP mix:          $(STARCH_MIX)" >&2
 	@echo "  RTLSDR support:   $(RTLSDR)" >&2
+	@echo "  RTLSDR driver:    $(if $(filter yes,$(RTLSDR_BUNDLED)),own copy,installed librtlsdr)" >&2
 	@echo "  Airspy support:   $(AIRSPY)" >&2
 	@echo "  BladeRF support:  $(BLADERF)" >&2
 	@echo "  HackRF support:   $(HACKRF)" >&2
@@ -216,6 +232,10 @@ showconfig:
 
 %.o: %.c *.h
 	$(CC) $(ALL_CCFLAGS) -c $< -o $@
+
+# Not our code: without our warnings
+$(RTLSDR_OBJ): librtlsdr/%.o: librtlsdr/%.c librtlsdr/*.h
+	$(CC) $(CPPFLAGS) -DDETACH_KERNEL_DRIVER -Ilibrtlsdr $(shell pkg-config --cflags libusb-1.0 2>/dev/null) $(CFLAGS) -w -c $< -o $@
 
 dump1090: dump1090.o anet.o interactive.o mode_ac.o mode_s.o comm_b.o net_io.o crc.o demod_2400.o demod_2400x.o demod_2400x_coherent.o stats.o cpr.o icao_filter.o track.o dedup.o util.o convert.o airspy.o ais_charset.o adaptive.o $(SDR_OBJ) $(COMPAT) $(STARCH_OBJS)
 	$(CC) -g -o $@ $^ $(LDFLAGS) $(LIBS) $(LIBS_SDR) $(LIBS_CURSES)
@@ -230,7 +250,7 @@ starch-benchmark: cpu.o dsp/helpers/tables.o $(STARCH_OBJS) $(STARCH_BENCHMARK_O
 	$(CC) -g -o $@ $^ $(LDFLAGS) $(LIBS)
 
 clean:
-	rm -f *.o oneoff/*.o compat/clock_gettime/*.o compat/clock_nanosleep/*.o dsp/generated/*.o dsp/helpers/*.o dump1090 view1090 faup1090 cprtests crctests oneoff/convert_benchmark oneoff/decode_comm_b oneoff/dsp_error_measurement oneoff/uc8_capture_stats starch-benchmark
+	rm -f *.o librtlsdr/*.o oneoff/*.o compat/clock_gettime/*.o compat/clock_nanosleep/*.o dsp/generated/*.o dsp/helpers/*.o dump1090 view1090 faup1090 cprtests crctests oneoff/convert_benchmark oneoff/decode_comm_b oneoff/dsp_error_measurement oneoff/uc8_capture_stats starch-benchmark
 
 test: cprtests starch-benchmark
 	./cprtests

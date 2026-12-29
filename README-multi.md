@@ -89,6 +89,7 @@ changed it.
 | `--airspy-rate <12\|20\|24>` | `12` | ADC sample rate in MS/s; an Airspy Mini officially has only 12 |
 | `--airspy-packing` | off | less USB traffic, for a little CPU time |
 | `--airspy-bias-tee` | off | power for an amplifier, through the antenna cable |
+| `--rtlsdr-vga-gain <dB>` | `0.5` | RTL-SDR: gain of the tuner's VGA, on top of `--gain`; [who needs another value](README.adaptive-gain.md#vga-gain-of-an-rtl-sdr) |
 | `--no-dedup` | off | count a message again for every receiver that got it |
 
 The usual options such as `--device-index`, `--gain`, `--ppm` and `--adaptive-range` are for the other
