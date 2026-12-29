@@ -22,19 +22,32 @@
 static inline void decode_bits_x86(const uint8_t * restrict p, unsigned nbytes, uint8_t * restrict msg,
                                    unsigned * restrict quality)
 {
-    const __m128i lo8 = _mm_set1_epi16(0x00FF);
-    const __m128i reverse = _mm_setr_epi8(7, 6, 5, 4, 3, 2, 1, 0, -1, -1, -1, -1, -1, -1, -1, -1);  // pair 0 -> bit 7
+    // Second chip minus first: negative for a 1, and that sign is all the packing has to keep
+    const __m128i diff = _mm_set1_epi16(0x01FF);
+    const __m128i reverse = _mm_setr_epi8(7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8);  // pair 0 -> bit 7
     const __m128i ones = _mm_set1_epi16(1);
     const __m128i cap = _mm_set1_epi16(DECODE_BITS_CAP);
     __m128i qual = _mm_setzero_si128();
+    unsigned i = 0;
 
-    for (unsigned i = 0; i < nbytes; i++) {
-        const __m128i x = _mm_loadu_si128((const __m128i *) (p + 16 * i));
-        const __m128i a = _mm_and_si128(x, lo8);          // first chips, < 256 in 16-bit lanes
-        const __m128i b = _mm_srli_epi16(x, 8);           // second chips
-        const __m128i gt = _mm_shuffle_epi8(_mm_packs_epi16(_mm_cmpgt_epi16(a, b), _mm_setzero_si128()), reverse);
-        msg[i] = (uint8_t) _mm_movemask_epi8(gt);
-        qual = _mm_add_epi32(qual, _mm_madd_epi16(_mm_min_epi16(_mm_abs_epi16(_mm_sub_epi16(a, b)), cap), ones));
+#ifdef __AVX2__
+    // Two bytes at a time
+    __m256i qual2 = _mm256_setzero_si256();
+    for (; i + 2 <= nbytes; i += 2) {
+        const __m256i x = _mm256_loadu_si256((const __m256i *) (p + 16 * i));
+        const __m256i d = _mm256_maddubs_epi16(x, _mm256_broadcastsi128_si256(diff));
+        const unsigned m = (unsigned) _mm256_movemask_epi8(_mm256_shuffle_epi8(_mm256_packs_epi16(d, d), _mm256_broadcastsi128_si256(reverse)));
+        msg[i] = (uint8_t) m;
+        msg[i + 1] = (uint8_t) (m >> 16);
+        qual2 = _mm256_add_epi32(qual2, _mm256_madd_epi16(_mm256_min_epi16(_mm256_abs_epi16(d), _mm256_broadcastsi128_si256(cap)),
+                                                          _mm256_broadcastsi128_si256(ones)));
+    }
+    qual = _mm_add_epi32(_mm256_castsi256_si128(qual2), _mm256_extracti128_si256(qual2, 1));
+#endif
+    for (; i < nbytes; i++) {
+        const __m128i d = _mm_maddubs_epi16(_mm_loadu_si128((const __m128i *) (p + 16 * i)), diff);
+        msg[i] = (uint8_t) _mm_movemask_epi8(_mm_shuffle_epi8(_mm_packs_epi16(d, d), reverse));
+        qual = _mm_add_epi32(qual, _mm_madd_epi16(_mm_min_epi16(_mm_abs_epi16(d), cap), ones));
     }
 
     // Horizontal sum
@@ -361,7 +374,7 @@ static inline void weakest_bits_x86(const uint8_t * restrict u, const uint8_t * 
                                     int * restrict bit, int * restrict c)
 {
     // Cost of each bit: the difference of its chips, a quarter if the message has the other value
-    uint8_t cost[LONG_FRAME + 8];
+    uint8_t cost[(LONG_FRAME + 15) / 16 * 16 + 8];
     const __m128i lo8 = _mm_set1_epi16(0xff), mask = _mm_setr_epi16(128, 64, 32, 16, 8, 4, 2, 1);
     for (int b = 0; b < bits; b += 8) {
         const __m128i x = _mm_loadu_si128((const __m128i *) (u + 2 * b));
@@ -373,6 +386,23 @@ static inline void weakest_bits_x86(const uint8_t * restrict u, const uint8_t * 
         _mm_storel_epi64((__m128i *) (cost + b), _mm_packus_epi16(v, v));
     }
 
+    // Only those up to the cost that 'want' of them have at most, by bisection: which ones that are can't be
+    // predicted, so this takes less time than comparing them one by one
+    if (bits & 8)
+        _mm_storel_epi64((__m128i *) (cost + bits), _mm_set1_epi8(-1));
+    memset(cost, 255, 5);
+    int up_to = 0;
+    for (int step = 128; step; step >>= 1) {
+        const __m128i t = _mm_set1_epi8((char) (up_to + step - 1));
+        __m128i n = _mm_setzero_si128();
+        for (int b = 0; b < bits; b += 16) {
+            const __m128i v = _mm_loadu_si128((const __m128i *) (cost + b));
+            n = _mm_sub_epi8(n, _mm_cmpeq_epi8(_mm_min_epu8(v, t), v));
+        }
+        n = _mm_sad_epu8(n, _mm_setzero_si128());
+        up_to += _mm_cvtsi128_si32(n) + _mm_extract_epi16(n, 4) < want ? step : 0;
+    }
+
     // Sorted list of cost * 256 + bit, filled up with zeros at the start. Adding x to it: each new entry is
     // min(old, max(the old one before it, x))
     enum { N = 16 };
@@ -380,16 +410,21 @@ static inline void weakest_bits_x86(const uint8_t * restrict u, const uint8_t * 
     // 0 up to N - want, then 0xffff. Not stored first: loading that again was half of the time with AVX2
     const __m128i zeros = _mm_set1_epi16((short) (N - want)), up = _mm_setr_epi16(1, 2, 3, 4, 5, 6, 7, 8);
     __m128i a1 = _mm_cmpgt_epi16(up, zeros), b1 = _mm_cmpgt_epi16(_mm_add_epi16(up, _mm_set1_epi16(8)), zeros);
-    unsigned largest = 0xffff;
-    for (int i = 5; i < bits; i++) {
-        const unsigned x = (unsigned) cost[i] << 8 | (unsigned) i;
-        if (x >= largest)
-            continue;
-        const __m128i v = _mm_set1_epi16((short) x);
-        const __m128i a = _mm_slli_si128(a1, 2), b = _mm_alignr_epi8(b1, a1, 14);
-        a1 = _mm_min_epu16(a1, _mm_max_epu16(a, v));
-        b1 = _mm_min_epu16(b1, _mm_max_epu16(b, v));
-        largest = (unsigned) _mm_extract_epi16(b1, 7);
+    const __m128i t = _mm_set1_epi8((char) up_to);
+    for (int b = 0; b < bits; b += 16) {
+        const __m128i y = _mm_loadu_si128((const __m128i *) (cost + b));
+        unsigned found = (unsigned) _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_min_epu8(y, t), y));
+        if (b == 0)
+            found &= ~31U;                                  // not the DF
+        if (b + 16 > bits)
+            found &= 0xff;
+        for (; found; found &= found - 1) {
+            const int i = b + __builtin_ctz(found);
+            const __m128i v = _mm_set1_epi16((short) (cost[i] << 8 | i));
+            const __m128i a = _mm_slli_si128(a1, 2), c1 = _mm_alignr_epi8(b1, a1, 14);
+            a1 = _mm_min_epu16(a1, _mm_max_epu16(a, v));
+            b1 = _mm_min_epu16(b1, _mm_max_epu16(c1, v));
+        }
     }
     _mm_storeu_si128((__m128i *) (list + 1), a1);
     _mm_storeu_si128((__m128i *) (list + 9), b1);

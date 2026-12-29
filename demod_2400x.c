@@ -806,7 +806,7 @@ static int repairDeep(int pos, uint8_t *msg, const uint8_t *udata, int nt)
 // The last undamaged DF17 of each kind from an aircraft, from any radio, to check a filled in one against.
 // A known address isn't enough: wrong bits elsewhere would give a real aircraft a wrong position
 enum { SENT_EVEN, SENT_ODD, SENT_VELOCITY, SENT_IDENT, SENT_STATUS, SENT_TARGET, SENT_OPERATION, SENT_KINDS };
-static struct sent { uint32_t addr; uint64_t seen, at[SENT_KINDS]; uint8_t ca; uint64_t me[SENT_KINDS]; } sent[4096];
+static struct sent { uint32_t addr; int listed; uint64_t seen, at[SENT_KINDS]; uint8_t ca; uint64_t me[SENT_KINDS]; } sent[4096];
 
 // Bits first..last of the 56 bits of an ADS-B message, counted from 1 as in the standard
 #define ME(me, first, last) ((unsigned) ((me) >> (56 - (last))) & ((1U << ((last) - (first) + 1)) - 1))
@@ -844,6 +844,31 @@ static struct sent *sentBy(uint32_t addr, int add)
     return oldest;
 }
 
+// The addresses that fitsAircraft() can accept: heard in the last minute, and some that are older
+static struct { uint32_t addr[4096]; int n; uint64_t made; } heard;
+
+static void heardUpdate(uint64_t now)
+{
+    if (heard.made && now >= heard.made && now < heard.made + 5000)
+        return;
+    heard.made = now;
+    heard.n = 0;
+    for (int i = 0; i < 4096; i++) {
+        sent[i].listed = sent[i].seen && sent[i].seen + 70000 > now;
+        if (sent[i].listed)
+            heard.addr[heard.n++] = sent[i].addr;
+    }
+}
+
+// Is there an aircraft in the list whose address differs only in these bits? Without branches, for SIMD
+static int heardAddress(uint32_t aa, uint32_t unknown)
+{
+    uint32_t found = 0;
+    for (int i = 0; i < heard.n; i++)
+        found |= ((heard.addr[i] ^ aa) & ~unknown) == 0;
+    return (int) found;
+}
+
 static void sentAdd(const uint8_t *msg, uint32_t addr, uint64_t now)
 {
     const uint64_t me = meOf(msg);
@@ -853,6 +878,14 @@ static void sentAdd(const uint8_t *msg, uint32_t addr, uint64_t now)
     struct sent * const e = sentBy(addr, 1);
     e->ca = msg[0] & 7;
     e->seen = e->at[kind] = now;
+    if (!e->listed) {
+        if (heard.n < 4096) {
+            e->listed = 1;
+            heard.addr[heard.n++] = addr;
+        } else {
+            heard.made = 0;         // full of old ones: make it again
+        }
+    }
     e->me[kind] = me;
 }
 
@@ -986,7 +1019,12 @@ static int fillBits(int pos, uint8_t *msg, const uint8_t *udata, int nt, uint64_
         bit[i] = top[i + 1] & 127;
         cost[i] = costs[bit[i]];
     }
-    if (!addressPossible(msg, bit, WANT, WANT))
+    // Without an aircraft that it can be from there is nothing to solve
+    uint32_t unknown = 0;
+    for (int i = 0; i < WANT; i++)
+        unknown |= bit[i] >= 8 && bit[i] < 32 ? 1U << (31 - bit[i]) : 0;
+    heardUpdate(now);
+    if (!heardAddress(((uint32_t) msg[1] << 16) | ((uint32_t) msg[2] << 8) | msg[3], unknown))
         return 0;
 
     // Gaussian elimination: row[k] is a sum of syndromes with its highest bit at k, with[k] says of which bits
