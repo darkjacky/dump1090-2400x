@@ -415,16 +415,15 @@ static inline __attribute__((always_inline)) int nextPeak(const uint8_t *metric,
 // Try the peak and its two neighbours, keep the one whose first 56 bits look best
 static void bestPhase(int peak, const uint8_t *udata, int nt, struct candidate *c)
 {
-    uint8_t msg[MODES_SHORT_MSG_BYTES];
-
-    for (int p = peak - 1; p <= peak + 1; p++) {
-        unsigned q = decodeShortAdbsData(p, udata, nt, msg);
-        if (p == peak - 1 || q > c->quality) {
-            c->pos = p;
-            c->quality = q;
-            memcpy(c->msg, msg, sizeof(msg));
-        }
-    }
+    // Which one is best can't be predicted, so no branches
+    uint8_t msg[3][8];
+    unsigned q[3];
+    for (int k = 0; k < 3; k++)
+        q[k] = decodeShortAdbsData(peak - 1 + k, udata, nt, msg[k]);
+    const int first = q[1] > q[0], best = q[2] > MAX(q[0], q[1]) ? 2 : first;
+    c->pos = peak - 1 + best;
+    c->quality = q[best];
+    memcpy(c->msg, msg[best], MODES_SHORT_MSG_BYTES);
 }
 
 
@@ -950,29 +949,42 @@ static int fillBits(int pos, uint8_t *msg, const uint8_t *udata, int nt, uint64_
         hit += MAX(u[2 * b], u[2 * b + 1]);
     hit /= BITS;
 
-    // The first WANT in order. Not the DF. Sorted as one value: key, bit, cost
+    // The first WANT in order. Not the DF. Sorted as one value of 16 bits: key and bit. These loops have
+    // no branches, so that the compiler can use SIMD
     enum { KEY0 = 256 };
-    uint32_t all[BITS], top[WANT];
-    for (int b = 5; b < BITS; b++) {
-        const int x = u[2 * b], y = u[2 * b + 1], low = MIN(x, y);
-        const int c = abs(x - y) >> ((x > y) != ((msg[b >> 3] >> (7 - (b & 7))) & 1) ? 2 : 0);
-        all[b] = (uint32_t) (KEY0 + (low > hit ? -low : c)) << 16 | (uint32_t) b << 8 | (uint32_t) c;
+    uint8_t costs[BITS];
+    uint16_t all[BITS], top[WANT + 1];
+    const int hit_level = MAX(hit, 0);
+    for (int b = 0; b < BITS; b += 8) {
+        const uint8_t m = msg[b >> 3];
+        for (int k = 0; k < 8; k++) {
+            const uint8_t x = u[2 * (b + k)], y = u[2 * (b + k) + 1];
+            const uint8_t low = MIN(x, y), d = (uint8_t) (MAX(x, y) - low);
+            const uint8_t c = ((x > y) != ((m & (128 >> k)) != 0)) ? d >> 2 : d;
+            costs[b + k] = c;
+            all[b + k] = (uint16_t) ((low > hit_level ? KEY0 - low : KEY0 + c) << 7 | (b + k));
+        }
     }
-    int n = 0;
+    top[0] = 0;                                 // then the sorted list
+    for (int k = 1; k <= WANT; k++)
+        top[k] = 0xffff;
     for (int b = 5; b < BITS; b++) {
-        const uint32_t v = all[b];
-        if (n == WANT && v >= top[n - 1])
+        // Entries below v stay, the others move up by one
+        const uint16_t v = all[b];
+        if (v >= top[WANT])
             continue;
-        int i = n < WANT ? n++ : n - 1;
-        for (; i && top[i - 1] > v; i--)
-            top[i] = top[i - 1];
-        top[i] = v;
+        uint16_t old[WANT];
+        memcpy(old, top, sizeof(old));
+        for (int k = 0; k < WANT; k++) {
+            const uint16_t m = MAX(old[k], v);
+            top[k + 1] = MIN(top[k + 1], m);
+        }
     }
     int key[WANT], bit[WANT], cost[WANT];
     for (int i = 0; i < WANT; i++) {
-        key[i] = (int) (top[i] >> 16) - KEY0;
-        bit[i] = (top[i] >> 8) & 255;
-        cost[i] = top[i] & 255;
+        key[i] = (top[i + 1] >> 7) - KEY0;
+        bit[i] = top[i + 1] & 127;
+        cost[i] = costs[bit[i]];
     }
     if (!addressPossible(msg, bit, WANT, WANT))
         return 0;

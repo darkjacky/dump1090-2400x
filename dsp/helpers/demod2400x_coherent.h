@@ -146,14 +146,17 @@ static inline int coh_fine_index(const int32_t *p, int best)
     return f;
 }
 
-// First largest of n powers
+// First largest of n powers (up to 32)
 static inline int coh_argmax(const int32_t *p, int n)
 {
-    int best = 0;
+    // Without branches: which one it is can't be predicted
+    int32_t largest = p[0];
     for (int j = 1; j < n; j++)
-        if (p[j] > p[best])
-            best = j;
-    return best;
+        largest = p[j] > largest ? p[j] : largest;
+    uint32_t where = 0;
+    for (int j = 0; j < n; j++)
+        where |= (uint32_t) (p[j] == largest) << j;
+    return __builtin_ctz(where);
 }
 
 // Stage 3b: the 28 2-bit blocks rotated by wide bin k, summed in fours, >> 2 (7 blocks
