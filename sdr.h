@@ -85,6 +85,12 @@ bool sdrMainWasOpened();            // has the main radio worked at all, so that
 bool sdrIsLive();                   // samples from a radio, not a file
 unsigned sdrQueueLength();          // buffers in the current radio's queue
 
+// The main radio's VGA (RTL-SDR with R820T or R828D and our own driver), and setting both that and the usual gain
+// without telling the user. sdrGetGain() and the like are about the usual gain, of the LNA and mixer
+bool sdrCanSplit();
+double sdrGetVgaGainDb();
+bool sdrSetSplit(int step, double vga_db);
+
 // Drivers whose samples arrive on another thread than run()'s: call this from there first
 void sdrSetThread(struct sdr_radio *radio);
 

@@ -19,6 +19,7 @@
 
 #include "dump1090.h"
 #include "adaptive.h"
+#include "gainsplit.h"
 
 //
 // gain limits
@@ -232,6 +233,13 @@ void adaptive_update(uint16_t *buf, unsigned length, struct modesMessage *decode
 {
     if (!adaptive_enabled())
         return;
+
+    if (Modes.adaptive_split) {
+        if (decoded)
+            gainsplitMessage(decoded);
+        else
+            gainsplitSamples(buf, length);
+    }
 
     // process complete subblocks
     while (length >= adaptive_subblock_samples_remaining) {
@@ -471,7 +479,16 @@ static void adaptive_end_of_block()
     adaptive_range_end_of_block();
     adaptive_burst_end_of_block();
 
-    adaptive_control_update();
+    bool moved = false;
+    const bool idle = (!Modes.adaptive_range_control || adaptive_range_state == RANGE_SCAN_IDLE) && !adaptive_burst_loud_blocks &&
+        !adaptive_range_change_timer;
+    const bool comparing = Modes.adaptive_split && gainsplitBlock(idle, adaptive_gain_min, adaptive_gain_max, &moved);
+    if (moved)
+        adaptive_range_gain_limit = sdrGetGain();
+    if (comparing)
+        adaptive_gain_changed();                // nothing else until some time after it
+    else
+        adaptive_control_update();
 
     Modes.stats_current.adaptive_valid = true;
     Modes.stats_current.adaptive_range_gain_limit = adaptive_range_gain_limit;

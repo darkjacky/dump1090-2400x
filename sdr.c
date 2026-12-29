@@ -844,3 +844,36 @@ int sdrSetGain(int step)
     pthread_mutex_unlock(&r->open_mutex);
     return result;
 }
+
+bool sdrCanSplit()
+{
+#ifdef ENABLE_RTLSDR
+    return radios[0].handler && radios[0].handler->setgain == rtlsdrSetGain && rtlsdrCanSplit();
+#else
+    return false;
+#endif
+}
+
+double sdrGetVgaGainDb()
+{
+#ifdef ENABLE_RTLSDR
+    return rtlsdrGetVgaGainDb();
+#else
+    return 0;
+#endif
+}
+
+bool sdrSetSplit(int step, double vga_db)
+{
+    bool ok = false;
+    pthread_mutex_lock(&radios[0].open_mutex);
+#ifdef ENABLE_RTLSDR
+    if (radios[0].open)
+        ok = rtlsdrSetSplit(step, vga_db);
+#else
+    MODES_NOTUSED(step);
+    MODES_NOTUSED(vga_db);
+#endif
+    pthread_mutex_unlock(&radios[0].open_mutex);
+    return ok;
+}

@@ -452,6 +452,7 @@ struct _Modes {                             // Internal state
     float adaptive_range_target;
     unsigned adaptive_range_change_delay;
     unsigned adaptive_range_scan_delay;
+    bool adaptive_split;                // adaptive VGA gain too
     unsigned adaptive_range_rescan_delay;
 };
 

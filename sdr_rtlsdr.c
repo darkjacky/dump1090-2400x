@@ -517,3 +517,33 @@ int rtlsdrSetGain(int step)
     return step;
 }
 
+// Only with our own driver: others ignore the VGA gain, and don't tell
+bool rtlsdrCanSplit()
+{
+#ifdef RTLSDR_BUNDLED
+    if (!RTLSDR.dev || RTLSDR.gain_steps <= 0)
+        return false;
+    const enum rtlsdr_tuner tuner = rtlsdr_get_tuner_type(RTLSDR.dev);
+    return tuner == RTLSDR_TUNER_R820T || tuner == RTLSDR_TUNER_R828D;
+#else
+    return false;
+#endif
+}
+
+double rtlsdrGetVgaGainDb()
+{
+    return RTLSDR.vga_gain;
+}
+
+// Not for the highest step, tuner AGC
+bool rtlsdrSetSplit(int step, double vga_db)
+{
+    if (!RTLSDR.dev || step < 0 || step >= RTLSDR.gain_steps - 1)
+        return false;
+    RTLSDR.vga_gain = vga_db;           // also for when it is opened again
+    setVgaGain(vga_db);
+    if (step != RTLSDR.current_gain && rtlsdr_set_tuner_gain(RTLSDR.dev, RTLSDR.gains[step]) < 0)
+        return false;
+    RTLSDR.current_gain = step;
+    return true;
+}

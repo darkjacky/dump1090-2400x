@@ -376,6 +376,8 @@ static void showHelp(void)
 "                                       due to an increase in noise (seconds)\n"
 "--adaptive-range-rescan-delay <s>     Set periodic rescan interval for dynamic\n"
 "                                       range gain scanning (seconds)\n"
+"--adaptive-vga                       Also move gain between the LNA and mixer and the\n"
+"                                       VGA of an RTL-SDR's tuner\n"
 "--adaptive-min-gain <g>              Set gain adjustment range lower limit (dB)\n"
 "--adaptive-max-gain <g>              Set gain adjustment range upper limit (dB)\n"
 "--adaptive-duty-cycle <p>            Set adaptive gain duty cycle %% (1..100)\n"
@@ -859,6 +861,8 @@ int main(int argc, char **argv) {
             Modes.adaptive_range_scan_delay = atoi(argv[++j]);
         } else if (!strcmp(argv[j], "--adaptive-range-rescan-delay") && more) {
             Modes.adaptive_range_rescan_delay = atoi(argv[++j]);
+        } else if (!strcmp(argv[j], "--adaptive-vga")) {
+            Modes.adaptive_split = true;
         } else if (sdrHandleOption(argc, argv, &j)) {
             /* handled */
         } else {

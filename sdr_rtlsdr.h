@@ -33,5 +33,8 @@ int rtlsdrGetGain();
 int rtlsdrGetMaxGain();
 double rtlsdrGetGainDb(int step);
 int rtlsdrSetGain(int step);
+bool rtlsdrCanSplit();
+double rtlsdrGetVgaGainDb();
+bool rtlsdrSetSplit(int step, double vga_db);
 
 #endif

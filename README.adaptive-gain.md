@@ -169,6 +169,28 @@ Compare the number of messages over at least a day, because the traffic changes 
 * It needs the driver that is built into this version. With `make RTLSDR_BUNDLED=no`, an installed librtlsdr may
   ignore it and use 16.3 dB.
 
+### Searching for the best VGA gain automatically
+
+`--adaptive-vga` lets dump1090 look for the best division itself. **It is off by default.** On an RTL-SDR with a
+built-in preamplifier it made no real difference (0.05 dB or less). It may help with other hardware, for example
+without a preamplifier. Turn it on together with adaptive gain:
+
+    ADAPTIVE_DYNAMIC_RANGE=yes
+    EXTRA_OPTIONS="--adaptive-vga"
+
+Adaptive gain still chooses the total. When it is idle, this moves gain between the LNA and mixer on one side and the
+VGA on the other, with about the same total. It switches between the two settings every 5 seconds, for 2 to 5 minutes,
+and compares how far the same aircraft are above the noise. It only changes if one is clearly better, and searches
+again after about an hour:
+
+    adaptive: trying LNA+mixer 29.7 dB, VGA 0.5 dB against LNA+mixer 22.9 dB, VGA 7.7 dB (2 to 5 minutes)
+    adaptive: that changes signal to noise by +3.57 dB (+-0.07), switching to LNA+mixer 29.7 dB, VGA 0.5 dB
+
+* It starts from `--rtlsdr-vga-gain`, and tries -4.7, 0.5, 7.7, 13.6, 16.3 and 23.1 dB.
+* The result isn't saved. To keep it, use the VGA gain from the log with `--rtlsdr-vga-gain` and turn the search off.
+* It does nothing if the LNA and mixer can't go up or down any further, because then the total would change.
+* It only works for the first receiver, and needs the driver that is built into this version.
+
 ## Reducing the CPU cost of adaptive gain
 
 The measurements needed to adjust gain have a CPU cost, and on slower

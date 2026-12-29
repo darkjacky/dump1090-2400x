@@ -117,7 +117,7 @@ ifeq ($(RTLSDR), yes)
 
   ifeq ($(RTLSDR_BUNDLED), yes)
     SDR_OBJ += $(RTLSDR_OBJ)
-    DUMP1090_CPPFLAGS += -Ilibrtlsdr
+    DUMP1090_CPPFLAGS += -Ilibrtlsdr -DRTLSDR_BUNDLED
     LIBS_SDR += $(shell pkg-config --libs-only-L libusb-1.0 2>/dev/null) $(LIBS_USB)
   else ifdef RTLSDR_PREFIX
     DUMP1090_CPPFLAGS += -I$(RTLSDR_PREFIX)/include
@@ -237,7 +237,7 @@ showconfig:
 $(RTLSDR_OBJ): librtlsdr/%.o: librtlsdr/%.c librtlsdr/*.h
 	$(CC) $(CPPFLAGS) -DDETACH_KERNEL_DRIVER -Ilibrtlsdr $(shell pkg-config --cflags libusb-1.0 2>/dev/null) $(CFLAGS) -w -c $< -o $@
 
-dump1090: dump1090.o anet.o interactive.o mode_ac.o mode_s.o comm_b.o net_io.o crc.o demod_2400.o demod_2400x.o demod_2400x_coherent.o stats.o cpr.o icao_filter.o track.o dedup.o util.o convert.o airspy.o ais_charset.o adaptive.o $(SDR_OBJ) $(COMPAT) $(STARCH_OBJS)
+dump1090: dump1090.o anet.o interactive.o mode_ac.o mode_s.o comm_b.o net_io.o crc.o demod_2400.o demod_2400x.o demod_2400x_coherent.o stats.o cpr.o icao_filter.o track.o dedup.o util.o convert.o airspy.o ais_charset.o adaptive.o gainsplit.o $(SDR_OBJ) $(COMPAT) $(STARCH_OBJS)
 	$(CC) -g -o $@ $^ $(LDFLAGS) $(LIBS) $(LIBS_SDR) $(LIBS_CURSES)
 
 view1090: view1090.o anet.o interactive.o mode_ac.o mode_s.o comm_b.o net_io.o crc.o stats.o cpr.o icao_filter.o track.o dedup.o util.o ais_charset.o sdr_stub.o $(COMPAT)
