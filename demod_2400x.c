@@ -1237,6 +1237,9 @@ static int emitFrame(const struct mag_buf *mag, const struct candidate *c,
 #ifdef DEMOD_2400X_COHERENT
     if (Modes.subtract && mm.msgtype == 17 && !mm.correctedbits)
         sentAdd(mm.msg, mm.addr, now);
+    // Outputs only forward a message with 2 or more corrected bits if this confirms it
+    if (Modes.subtract && mm.msgtype == 17 && mm.correctedbits >= 2)
+        mm.verified = fitsAircraft(mm.msg, mm.addr, now);
     if (Modes.decoder.deep_repair && mm.msgtype == 11 && !mm.correctedbits)
         iidAdd(mm.IID);
 

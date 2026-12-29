@@ -467,6 +467,7 @@ struct modesMessage {
     uint32_t      crc;                            // Message CRC
     int           correctedbits;                  // No. of bits corrected
     int           repairedbits;                   // .. of which by the demodulator, before decoding (set by the caller)
+    int           verified;                       // Corrected, and it fits what the aircraft sent just before (set by the demodulator)
     uint32_t      addr;                           // Address Announced
     addrtype_t    addrtype;                       // address format / source
     uint64_t      timestampMsg;                   // Timestamp of the message (12MHz clock)

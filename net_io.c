@@ -428,8 +428,8 @@ static void modesSendBeastCookedOutput(struct modesMessage *mm, struct aircraft 
         return;
 
     // Filter some messages from cooked output
-    // Don't forward 2-bit-corrected messages
-    if (mm->correctedbits >= 2)
+    // Don't forward 2-bit-corrected messages, unless they fit what the aircraft sent before
+    if (mm->correctedbits >= 2 && !mm->verified)
         return;
 
     // Don't forward unreliable messages
@@ -515,8 +515,8 @@ static void modesSendRawOutput(struct modesMessage *mm, struct aircraft *a) {
         return;
 
     // Filter some messages
-    // Don't forward 2-bit-corrected messages
-    if (mm->correctedbits >= 2)
+    // Don't forward 2-bit-corrected messages, unless they fit what the aircraft sent before
+    if (mm->correctedbits >= 2 && !mm->verified)
         return;
 
     // Don't forward unreliable messages
@@ -581,8 +581,8 @@ static void modesSendSBSOutput(struct modesMessage *mm, struct aircraft *a) {
     if (!a)
         return;
 
-    // Don't ever forward 2-bit-corrected messages via SBS output.
-    if (mm->correctedbits >= 2)
+    // Don't forward 2-bit-corrected messages via SBS output, unless they fit what the aircraft sent before
+    if (mm->correctedbits >= 2 && !mm->verified)
         return;
 
     // Don't ever forward mlat messages via SBS output.
@@ -827,8 +827,8 @@ static void modesSendStratuxOutput(struct modesMessage *mm, struct aircraft *a) 
     if (!a)
         return;
 
-    // Don't ever forward 2-bit-corrected messages via Stratux output.
-    if (mm->correctedbits >= 2)
+    // Don't forward 2-bit-corrected messages via Stratux output, unless they fit what the aircraft sent before
+    if (mm->correctedbits >= 2 && !mm->verified)
         return;
 
     // Don't ever send unreliable messages via Stratux output
