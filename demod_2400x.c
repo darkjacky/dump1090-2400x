@@ -700,6 +700,10 @@ static int repairDeep(int pos, uint8_t *msg, const uint8_t *udata, int nt)
     if (!is_parity && df != 11 && df != 17)
         return 0;
 
+    // At most 4 bits are flipped: is there an address that near? Much cheaper than the rest
+    if (!is_parity && !icaoFilterNear(((uint32_t) msg[1] << 16) | ((uint32_t) msg[2] << 8) | msg[3]))
+        return 0;
+
     const int bits = df & 16 ? MODES_LONG_MSG_BITS : MODES_SHORT_MSG_BITS;
     const uint8_t *u = &udata[(pos % 6) * NU_STRIDE(nt) + pos / 6 + 16];
 

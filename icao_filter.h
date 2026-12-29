@@ -48,6 +48,9 @@ static inline int icaoFilterTest(uint32_t addr)
     return ((icao_filter_bitmap[k >> 5] >> (k & 31)) & 1) && icaoFilterSearch(addr);
 }
 
+// Is there an address in the filter that differs in at most 4 bits? For ruling out noise early
+int icaoFilterNear(uint32_t addr);
+
 // Test if the top 16 bits match any previously added address.
 // If they do, returns an arbitrary one of the matched
 // addresses. Returns 0 on failure.

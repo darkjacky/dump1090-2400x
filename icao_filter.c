@@ -38,6 +38,10 @@ uint32_t icao_filter_bitmap[ICAO_BITMAP_BITS / 32];
 
 #define EMPTY 0xFFFFFFFF
 
+// All addresses of both tables, some twice
+static uint32_t icao_list[2 * ICAO_FILTER_SIZE];
+static int icao_list_n;
+
 static uint32_t icaoHash(uint32_t a)
 {
     // Jenkins one-at-a-time hash, unrolled for 3 bytes
@@ -74,6 +78,7 @@ void icaoFilterInit()
     memset(icao_filter_b, 0xFF, sizeof(icao_filter_b));
     memset(icao_filter_bitmap, 0, sizeof(icao_filter_bitmap));
     icao_filter_active = icao_filter_a;
+    icao_list_n = 0;
 }
 
 void icaoFilterAdd(uint32_t addr)
@@ -90,6 +95,7 @@ void icaoFilterAdd(uint32_t addr)
     if (icao_filter_active[h] == EMPTY) {
         icao_filter_active[h] = addr;
         bitmapAdd(addr);
+        icao_list[icao_list_n++] = addr;
     }
 }
 
@@ -118,6 +124,20 @@ int icaoFilterSearch(uint32_t addr)
     return 0;
 }
 
+int icaoFilterNear(uint32_t addr)
+{
+    uint32_t found = 0;
+    for (int i = 0; i < icao_list_n; i++) {
+        uint32_t x = icao_list[i] ^ addr;       // without its lowest 4 bits nothing is left
+        x &= x - 1;
+        x &= x - 1;
+        x &= x - 1;
+        x &= x - 1;
+        found |= x == 0;
+    }
+    return (int) found;
+}
+
 // call this periodically:
 void icaoFilterExpire()
 {
@@ -135,9 +155,12 @@ void icaoFilterExpire()
         // Only the other table's addresses are left
         const uint32_t *left = (icao_filter_active == icao_filter_a ? icao_filter_b : icao_filter_a);
         memset(icao_filter_bitmap, 0, sizeof(icao_filter_bitmap));
+        icao_list_n = 0;
         for (int i = 0; i < ICAO_FILTER_SIZE; ++i) {
-            if (left[i] != EMPTY)
+            if (left[i] != EMPTY) {
                 bitmapAdd(left[i]);
+                icao_list[icao_list_n++] = left[i];
+            }
         }
         next_flip = now + MODES_ICAO_FILTER_TTL;
     }

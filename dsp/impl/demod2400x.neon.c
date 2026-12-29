@@ -710,7 +710,23 @@ void STARCH_IMPL(decode_bits, neon) (const uint8_t * restrict p, unsigned nbytes
     const uint8x8_t w = vld1_u8(weights);
     uint32x2_t qual = vdup_n_u32(0);
 
-    for (unsigned i = 0; i < nbytes; i++) {
+    unsigned i = 0;
+#if defined(__aarch64__) && !defined(__ARM_FEATURE_DOTPROD)
+    // Two bytes at a time
+    const uint8x16_t w2 = vcombine_u8(w, w);
+    uint32x4_t qual2 = vdupq_n_u32(0);
+    for (; i + 2 <= nbytes; i += 2) {
+        const uint8x16x2_t ab = vld2q_u8(p + 16 * i);
+        uint8x16_t b = vandq_u8(vcgtq_u8(ab.val[0], ab.val[1]), w2);
+        b = vpaddq_u8(b, b);
+        b = vpaddq_u8(b, b);
+        b = vpaddq_u8(b, b);
+        vst1q_lane_u16((uint16_t *) (void *) (msg + i), vreinterpretq_u16_u8(b), 0);
+        qual2 = vpadalq_u16(qual2, vpaddlq_u8(vminq_u8(vabdq_u8(ab.val[0], ab.val[1]), vdupq_n_u8(DECODE_BITS_CAP))));
+    }
+    qual = vadd_u32(vget_low_u32(qual2), vget_high_u32(qual2));
+#endif
+    for (; i < nbytes; i++) {
         const uint8x8x2_t ab = vld2_u8(p + 16 * i);       // val[0] = first chips, val[1] = second
         const uint8x8_t bits = vand_u8(vcgt_u8(ab.val[0], ab.val[1]), w);
 #ifdef __aarch64__
