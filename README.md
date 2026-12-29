@@ -46,6 +46,13 @@ and airspy_adsb.
 **[README-multi.md](README-multi.md)** explains how to install and compile it, all settings, gain, ppm
 and MLAT.
 
+## RTL-SDR gain (this fork)
+
+The driver for RTL-SDRs is included, and gives the tuner's last amplifier (VGA) 0.5 dB instead of 16.3 dB, so that the
+first ones can have more. Adaptive gain, which is on by default, takes care of that. **With a fixed gain, raise
+`RECEIVER_GAIN` by about 16 dB**, or keep the old value with `--rtlsdr-vga-gain 16.3`.
+**[README.adaptive-gain.md](README.adaptive-gain.md#vga-gain-of-an-rtl-sdr)** explains who may need another value.
+
 ## More messages in busy air (this fork)
 
 `--subtract` removes each decoded message from the signal and searches again for messages that were under it, and
