@@ -523,7 +523,7 @@ static void modesSendRawOutput(struct modesMessage *mm, struct aircraft *a) {
     if ((a && !a->reliable) && !mm->reliable)
         return;
 
-    static const char hex[16] = "0123456789ABCDEF";
+    static const char hex[] = "0123456789ABCDEF";
     int msgLen = mm->msgbits / 8;
     char *p = prepareWrite(&Modes.raw_out, msgLen*2 + 15);
     if (!p)
